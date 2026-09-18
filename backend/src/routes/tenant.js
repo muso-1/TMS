@@ -4,13 +4,16 @@ const { PrismaClient } = require('@prisma/client')
 const prisma = new PrismaClient()
 const router = express.Router()
 
-const authenticate =
-  require('../middleware/authenticate')
-  
+const authenticate = require('../middleware/authenticate')
+ 
+const validate = require('../middleware/validate')
+
+const { createTenantSchema } = require('../schemas/tenant.schema')
+
 // ======================================================
 // CREATE TENANT
 // ======================================================
-router.post('/', authenticate, async (req, res) => {
+router.post('/', authenticate, validate(createTenantSchema), async (req, res) => {
   try {
     const { name, email, phone } = req.body
 

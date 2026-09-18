@@ -5,47 +5,44 @@ const {
 
 const prisma = new PrismaClient()
 
-const {
-  getActiveLeaseForUnit
-} = require('../lib/water')
+const { applyAvailableCreditToBill } = require('../payments/applyAvailableCredit')
 
-const {
-  applyAvailableCreditToBill
-} = require('./applyAvailableCredit')
+const {  syncWaterBillFinancials } = require('../syncWaterBillFinancials')
 
-const {
-  syncWaterBillFinancials
-} = require('./syncWaterBillFinancials')
-const { getWaterRate } = require('../lib/water')
+const { 
+  getWaterRate,
+  getActiveLeaseForUnit,
+ } = require('../../lib/water')
 
 const waterBillingEngine = {
 
   // ==================================================
   // CREATE MANY BILLS
   // ==================================================
-  async createMany(bills) {
+  async createMany(bills, tx) {
 
-    return prisma.$transaction(async (tx) => {
+    if (!tx) {
+      throw new Error(
+        'Transaction client (tx) is required'
+      )
+    }
 
-      const results = []
+    const results = []
 
-      for (const bill of bills) {
+    for (const bill of bills) {
 
-        const created =
-          await this.createOne(
-            bill,
-            tx
-          )
+      const result =
+        await this.createOne(
+          bill,
+          tx
+        )
 
-        if (created) {
-          results.push(created)
-        }
-      }
+      results.push(result)
+    }
 
-      return results
-    })
+    return results
   },
-
+  
   // ==================================================
   // CREATE ONE BILL
   // ==================================================
@@ -71,9 +68,9 @@ const waterBillingEngine = {
       )
     }
 
-    if (!billingCycle && !dueDate) {
+    if (!dueDate) {
       throw new Error(
-        'Either dueDate or billingCycle is required'
+        'dueDate is required'
       )
     }
 
@@ -82,7 +79,7 @@ const waterBillingEngine = {
     // ----------------------------------------------
     const cycleKey =
       billingCycle ??
-      this._deriveCycleKey(dueDate)
+      this._getPreviousBillingPeriod(readingDate)
 
     // ----------------------------------------------
     // CHECK EXISTING BILL
@@ -102,7 +99,10 @@ const waterBillingEngine = {
       })
 
     if (existing) {
-      return existing
+      return {
+        bill: existing,
+        created: false
+      }
     }
 
     // ----------------------------------------------
@@ -126,6 +126,7 @@ const waterBillingEngine = {
     const previousReading =
       await this._getPreviousReading(
         unitId,
+        cycleKey,
         tx
       )
 
@@ -215,20 +216,25 @@ const waterBillingEngine = {
         error.code === 'P2002'
       ) {
 
-        return await tx.waterBill.findUnique({
-          where: {
-            unitId_billingCycle: {
-              unitId,
-              billingCycle:
-                cycleKey
-            }
-          },
+        const existingBill =
+          await tx.waterBill.findUnique({
+            where: {
+              unitId_billingCycle: {
+                unitId,
+                billingCycle: cycleKey
+              }
+            },
 
-          include: {
-            tenant: true,
-            unit: true
-          }
-        })
+            include: {
+              tenant: true,
+              unit: true
+            }
+          })
+
+        return {
+          bill: existingBill,
+          created: false
+        }
       }
 
         throw error
@@ -257,15 +263,21 @@ const waterBillingEngine = {
     // ----------------------------------------------
     // RETURN FRESH BILL
     // ----------------------------------------------
-    return await tx.waterBill.findUnique({
-      where: {
-        id: bill.id
-      },
-      include: {
-        tenant: true,
-        unit: true
-      }
-    })
+    const freshBill =
+      await tx.waterBill.findUnique({
+        where: {
+          id: bill.id
+        },
+        include: {
+          tenant: true,
+          unit: true
+        }
+      })
+
+    return {
+      bill: freshBill,
+      created: true
+    }
   },
 
   // ==================================================
@@ -298,15 +310,16 @@ const waterBillingEngine = {
   // ==================================================
   // BILLING CYCLE
   // ==================================================
-  _deriveCycleKey(date) {
+  _getPreviousBillingPeriod(date) {
 
-    const d =
-      new Date(date)
+    const d = new Date(date)
+
+    d.setMonth(d.getMonth() - 1)
 
     return `${d.getFullYear()}-${String(
       d.getMonth() + 1
     ).padStart(2, '0')}`
-  }
+  }  
 }
 
 module.exports =

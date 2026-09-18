@@ -38,6 +38,9 @@ model Unit {
 
   waterBills WaterBill[]
   meterReadings WaterMeterReading[] 
+
+
+  waterServiceStatus WaterServiceState @default(active)
 }
 
 enum LeaseStatus {
@@ -194,12 +197,25 @@ model Payment {
   @@index([paidAt])
 }
 
+enum PaymentAllocationSource {
+  automatic
+  manual
+  override
+  credit
+}
+
+enum PaymentAllocationBillType {
+  rent
+  water
+  deposit
+}
+
 model PaymentAllocation {
   id           Int      @id @default(autoincrement())
   paymentId    Int
   payment      Payment  @relation(fields: [paymentId], references: [id])
 
-  billType     String   // "rent" | "water" | "deposit" | "credit"
+  billType     PaymentAllocationBillType
 
   rentBillId   Int?
   rentBill     RentBill? @relation(fields: [rentBillId], references: [id])
@@ -208,6 +224,9 @@ model PaymentAllocation {
   waterBill    WaterBill? @relation(fields: [waterBillId], references: [id])
 
   amount       Float
+
+  allocationSource PaymentAllocationSource @default(manual)
+
   createdAt    DateTime @default(now())
 
   isReversed     Boolean @default(false)
@@ -232,6 +251,7 @@ model SystemConfig {
   id        Int      @id @default(autoincrement())
   key       String   @unique
   value     String
+  updatedBy Int?
   updatedAt DateTime @updatedAt
 }
 
@@ -243,10 +263,73 @@ enum UserRole {
 
 model User {
   id            Int      @id @default(autoincrement())
+  name          String?
   email         String   @unique
   passwordHash  String
   role          UserRole
   isActive      Boolean  @default(true)
+  tokenVersion  Int      @default(0)
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
+
+  auditLogs     AuditLog[]
 }
+
+model AuditLog {
+  id            Int @id @default(autoincrement())
+  userId        Int?
+  user          User? @relation(fields: [userId], references: [id])
+  
+  userEmail     String?
+  action        String
+  entityType    String
+  entityId      Int?
+  details       Json?
+  ipAddress     String?
+  createdAt     DateTime @default(now())
+
+  @@index([userId])
+  @@index([action])
+  @@index([entityType, entityId])
+  @@index([createdAt])
+}
+
+enum PaymentAllocationMode {
+  automatic
+  manual
+}
+
+model PaymentPolicy {
+  id              Int                   @id @default(autoincrement())
+
+  key             String                @unique @default("default")
+
+  allocationMode  PaymentAllocationMode @default(automatic)
+
+  createdAt       DateTime              @default(now())
+  updatedAt       DateTime              @updatedAt
+
+  priorities      PaymentPolicyPriority[]
+}
+
+enum WaterServiceState {
+  active
+  disconnected
+}
+
+model PaymentPolicyPriority {
+  id              Int @id @default(autoincrement())
+
+  paymentPolicyId Int
+
+  billType        PaymentAllocationBillType
+
+  waterState      WaterServiceState?
+
+  priority        Int
+
+  paymentPolicy   PaymentPolicy @relation( fields: [paymentPolicyId], references: [id], onDelete: Cascade )
+
+  @@index([ paymentPolicyId, priority ])
+}
+

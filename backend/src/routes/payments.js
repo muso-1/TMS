@@ -1,31 +1,32 @@
 const { Router } = require('express')
 const prisma = require('../lib/prisma')
 
-const {
-  applyPayment,
-} = require('../services/applyPayments')
+const { applyPayment } = require('../services/payments/applyPayments')
 
-const {
-  syncPaymentFinancials,
-} = require('../services/syncPaymentFinancials')
+const { syncPaymentFinancials } = require('../services/syncPaymentFinancials')
 
-const {
-  syncRentBillFinancials,
-} = require('../services/syncRentBillFinancials')
+const { syncRentBillFinancials } = require('../services/syncRentBillFinancials')
 
-const {
-  syncWaterBillFinancials,
-} = require('../services/syncWaterBillFinancials')
+const { syncWaterBillFinancials } = require('../services/syncWaterBillFinancials')
 
-const authenticate =
-  require('../middleware/authenticate')
+const authenticate = require('../middleware/authenticate')
 
-const {
-  requirePermission
-} = require('../middleware/permissions')
+const { requirePermission } = require('../middleware/permissions')
+
+const { manualAllocatePayment } = require('../services/payments/paymentAllocationService')
+
+const { overridePaymentAllocation } = require('../services/payments/paymentAllocationService')
+
+const { logAction } = require('../services/auditService')
+const AUDIT_ACTIONS = require('../utils/auditActions')
+const AUDIT_ENTITIES = require('../utils/auditEntities')
+
+const validate = require('../middleware/validate')
+const { createPaymentSchema } = require('../schemas/payment.schema')
+
+const { financialLimiter } = require('../middleware/rateLimit')
 
 const paymentsRouter = Router()
-
 
 // ======================================================
 // LIST PAYMENTS (FIXED SEARCH + FILTER LOGIC)
@@ -216,73 +217,184 @@ paymentsRouter.get('/:id',  authenticate, async (req, res) => {
 // ======================================================
 // CREATE PAYMENT
 // ======================================================
-paymentsRouter.post('/', authenticate, requirePermission('RECORD_PAYMENT'), async (req, res) => {
+paymentsRouter.post(
+  '/',
+  authenticate,
+  requirePermission('RECORD_PAYMENT'),
+  validate(createPaymentSchema),
+  async (req, res) => {
 
-  try {
+    try {
 
-    const {
-      tenantId,
-      amount,
-      paidAt,
-      method,
-      reference,
-      note,
-    } = req.body
+      const {
+        tenantId,
+        amount,
+        paidAt,
+        method,
+        reference,
+        note
+      } = req.body
 
-    if (!tenantId || !amount) {
-      return res.status(400).json({
-        error:
-          'tenantId and amount are required',
-      })
-    }
+      if (!tenantId || !amount) {
+        return res.status(400).json({
+          error:
+            'tenantId and amount are required'
+        })
+      }
 
-    const result =
-      await prisma.$transaction(
-        async (tx) => {
+      const result =
+        await applyPayment({
+          tenantId:
+            Number(tenantId),
 
-          return applyPayment(
-            {
-              tenantId:
-                Number(tenantId),
+          amount:
+            Number(amount),
 
-              amount:
-                Number(amount),
+          paidAt:
+            paidAt
+              ? new Date(paidAt)
+              : new Date(),
 
-              paidAt:
-                paidAt
-                  ? new Date(paidAt)
-                  : new Date(),
+          method,
+          reference,
+          note,
 
-              method,
-              reference,
-              note,
-            },
-            tx
-          )
-        }
+          auditContext: {
+            userId:
+              req.user.id,
+
+            userEmail:
+              req.user.email,
+
+            ipAddress:
+              req.ip
+          }
+        })
+
+      res.status(201).json(result)
+
+    } catch (e) {
+
+      console.error(
+        'Error creating payment:',
+        e
       )
 
-    res.status(201).json(result)
-
-  } catch (e) {
-
-    console.error(
-      'Error creating payment:',
-      e
-    )
-
-    res.status(500).json({
-      error: e.message,
-    })
+      res.status(500).json({
+        error: e.message
+      })
+    }
   }
-})
+)
+// ======================================================
+// MANUAL PAYMENT ALLOCATION
+// ======================================================
 
+paymentsRouter.post(
+  '/:paymentId/allocate',
+
+  authenticate,
+
+  requirePermission(
+    'ALLOCATE_PAYMENT'
+  ),
+
+  async (req, res, next) => {
+
+    try {
+
+      const result =
+        await manualAllocatePayment({
+          paymentId:
+            Number(req.params.paymentId),
+
+          billType:
+            req.body.billType,
+
+          billId:
+            Number(req.body.billId),
+
+          amount:
+            req.body.amount,
+
+          userId:
+            req.user.id,
+
+          userEmail:
+            req.user.email,
+
+          ipAddress:
+            req.ip,
+
+          note:
+            req.body.note
+        })
+
+      res.json(result)
+
+    } catch (error) {
+
+      next(error)
+    }
+  }
+)
+
+// ======================================================
+// OVERRIDE AUTOMATIC PAYMENT ALLOCATION
+// ======================================================
+
+paymentsRouter.post(
+  '/allocations/:allocationId/override',
+
+  authenticate,
+
+  requirePermission(
+    'OVERRIDE_PAYMENT_ALLOCATION'
+  ),
+
+  async (req, res, next) => {
+
+    try {
+
+      const result =
+        await overridePaymentAllocation({
+
+          allocationId:
+            Number(req.params.allocationId),
+
+          newBillType:
+            req.body.billType,
+
+          newBillId:
+            Number(req.body.billId),
+
+          userId:
+            req.user.id,
+
+          userEmail:
+            req.user.email,
+
+          ipAddress:
+            req.ip,
+
+          reason:
+            req.body.reason
+        })
+
+      res.json(result)
+
+    } catch (error) {
+
+      next(error)
+    }
+  }
+)
 
 // ======================================================
 // UPDATE PAYMENT
 // Metadata-only update
 // ======================================================
-paymentsRouter.patch('/:id', async (req, res) => {
+paymentsRouter.patch('/:id', requirePermission('UPDATE_BILL'), async (req, res) => {
 
   try {
 
@@ -341,10 +453,18 @@ paymentsRouter.patch('/:id', async (req, res) => {
 // ======================================================
 // REVERSE PAYMENT
 // ======================================================
-paymentsRouter.patch('/:id/reverse', authenticate, async (req, res) => {
+paymentsRouter.patch('/:id/reverse', financialLimiter, authenticate, requirePermission('REVERSE_PAYMENT'), async (req, res) => {
   try {
 
     const id = Number(req.params.id)
+
+    const userId = req.user.id
+    const userEmail = req.user.email
+
+    const ipAddress =
+      req.ip ||
+      req.headers['x-forwarded-for'] ||
+      req.socket.remoteAddress
 
     const result = await prisma.$transaction(async (tx) => {
 
@@ -373,7 +493,9 @@ paymentsRouter.patch('/:id/reverse', authenticate, async (req, res) => {
       const affectedAllocations =
         payment.allocations
 
+      // ==================================================
       // Reverse allocations
+      // ==================================================
 
       for (const allocation of affectedAllocations) {
 
@@ -391,7 +513,9 @@ paymentsRouter.patch('/:id/reverse', authenticate, async (req, res) => {
         })
       }
 
+      // ==================================================
       // Reverse payment
+      // ==================================================
 
       await tx.payment.update({
         where: { id },
@@ -404,14 +528,18 @@ paymentsRouter.patch('/:id/reverse', authenticate, async (req, res) => {
         }
       })
 
+      // ==================================================
       // Refresh payment snapshot
+      // ==================================================
 
       await syncPaymentFinancials(
         tx,
         payment.id
       )
 
+      // ==================================================
       // Refresh affected bills
+      // ==================================================
 
       for (const allocation of affectedAllocations) {
 
@@ -435,6 +563,32 @@ paymentsRouter.patch('/:id/reverse', authenticate, async (req, res) => {
           )
         }
       }
+
+      // ==================================================
+      // AUDIT
+      // ==================================================
+
+      await logAction({
+        tx,
+
+        userId,
+        userEmail,
+
+        action: AUDIT_ACTIONS.REVERSE_PAYMENT,
+
+        entityType: AUDIT_ENTITIES.PAYMENT,
+
+        entityId: payment.id,
+
+        details: {
+          paymentId: payment.id,
+          amount: payment.amountReceived,
+          allocationCount: affectedAllocations.length,
+          reversedAt
+        },
+
+        ipAddress
+      })
 
       return {
         reversedPaymentId: id

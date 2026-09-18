@@ -2,85 +2,139 @@ const express = require('express')
 const { PrismaClient } = require('@prisma/client')
 
 const { sendBillReminder } = require('../services/reminderService')
-const { applyAvailableCreditToBill } = require('../services/applyAvailableCredit')
+const { applyAvailableCreditToBill } = require('../services/payments/applyAvailableCredit')
 
 const {
   syncWaterBillFinancials,
   buildWaterBillResponse,
 } = require('../services/syncWaterBillFinancials')
 
-const {
-  syncPaymentFinancials,
-} = require('../services/syncPaymentFinancials')
+const { syncPaymentFinancials, } = require('../services/syncPaymentFinancials')
 
 const {
   getLatestUnitReading,
   getActiveLeaseForUnit,
 } = require('../lib/water')
 
-const waterBillingEngine = require('../services/waterBillingEngine')
-
 const prisma = new PrismaClient()
 const router = express.Router()
 
-const authenticate =
-  require('../middleware/authenticate')
+const authenticate =  require('../middleware/authenticate')
+
+const { requirePermission } = require('../middleware/permissions')
+
+const waterBillingService = require('../services/water/waterBillingService')
+
+const validate = require('../middleware/validate')
 
 const {
-  requirePermission
-} = require('../middleware/permissions')
+  createWaterBillSchema,
+  waterBillIdParamSchema,
+  waterBillQuerySchema,
+  voidBillSchema
+} = require('../schemas/waterBill.schema')
+
+const { financialLimiter } = require('../middleware/rateLimit')
 
 // ======================================================
 // CREATE WATER BILLS
 // ======================================================
-router.post('/', authenticate, requirePermission('CREATE_BILL'), async (req, res) => {
-  try {
+router.post(
+  '/',
+  authenticate,
+  requirePermission('CREATE_BILL'),
+  validate(createWaterBillSchema),
+  async (req, res) => {
 
-    const billsData = Array.isArray(req.body)
-      ? req.body
-      : [req.body]
+    try {
 
-    if (!billsData.length) {
-      return res.status(400).json({
-        error: 'No water bills provided.'
+      const billsData =
+        Array.isArray(req.body)
+          ? req.body
+          : [req.body]
+
+      if (!billsData.length) {
+        return res.status(400).json({
+          error: 'No water bills provided.'
+        })
+      }
+
+      // ==========================================
+      // BILLING + AUDIT TRANSACTION
+      // ==========================================
+
+      const result =
+        await waterBillingService.createWaterBills({
+
+          billsData,
+
+          userId:
+            req.user.id,
+
+          userEmail:
+            req.user.email,
+
+          ipAddress:
+            req.ip
+        })
+
+      const newBills =
+        result.newBills
+
+      // ==========================================
+      // SEND REMINDERS AFTER COMMIT
+      // ==========================================
+
+      if (newBills.length) {
+
+        await sendBillReminder(
+          'water',
+          {
+            onlyNewBills: true,
+
+            newBillIds:
+              newBills.map(
+                bill => bill.id
+              )
+          }
+        )
+      }
+
+      // ==========================================
+      // RESPONSE
+      // ==========================================
+
+      res.status(201).json({
+
+        message:
+          'Water bills processed successfully',
+
+        created:
+          newBills,
+
+        existing:
+          result.result
+            .filter(
+              item => !item.created
+            )
+            .map(
+              item => item.bill
+            )
+      })
+
+    } catch (err) {
+
+      console.error(
+        'Error creating water bills:',
+        err
+      )
+
+      res.status(400).json({
+        error: err.message
       })
     }
-
-    const result =
-      await waterBillingEngine.createMany(
-        billsData
-      )
-
-    if (result.length) {
-      await sendBillReminder(
-        'water',
-        {
-          onlyNewBills: true,
-          newBillIds: result.map(
-            b => b.id
-          )
-        }
-      )
-    }
-
-    res.status(201).json({
-      message:
-        'Water bills processed successfully',
-      created: result,
-    })
-
-  } catch (err) {
-
-    console.error(
-      'Error creating water bills:',
-      err
-    )
-
-    res.status(400).json({
-      error: err.message
-    })
   }
-})
+)
 
 // ======================================================
 // LATEST UNIT READING
@@ -370,7 +424,7 @@ router.put('/:id', authenticate, requirePermission('UPDATE_BILL'), async (req, r
 // ======================================================
 // VOID WATER BILL
 // ======================================================
-router.patch('/:id/void', authenticate, requirePermission('VOID_BILL'), async (req, res) => {
+router.patch('/:id/void', financialLimiter, authenticate, requirePermission('VOID_BILL'), validate(voidBillSchema), async (req, res) => {
 
   try {
 
@@ -522,6 +576,23 @@ router.patch('/:id/void', authenticate, requirePermission('VOID_BILL'), async (r
             },
           })
         }
+
+        // ============================================
+        // 8. AUDIT VOID WATERBILL ACTION
+        // ============================================
+
+        await logAction({
+          tx,
+          userId: req.user.id,
+          userEmail: req.user.email,
+          action: AUDIT_ACTIONS.VOID_WATER_BILL,
+          entityType: AUDIT_ENTITIES.WATER_BILL,
+          entityId: waterBill.id,
+          ipAddress: req.ip,
+          details: {
+            reason: reason
+          }
+        });
       }
     )
 

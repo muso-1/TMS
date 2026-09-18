@@ -285,7 +285,7 @@ export default function Payments() {
 
       {/* ADD */}
       <button
-        className="bg-black text-black px-4 py-2 rounded"
+        className="bg-black text-white px-4 py-2 rounded"
         onClick={() => {
           setEditing(null)
           setOpen(true)

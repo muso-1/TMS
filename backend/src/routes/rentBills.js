@@ -1,25 +1,29 @@
 const { Router } = require('express')
 const { PrismaClient } = require('@prisma/client')
 
-const {
-  createRentBillWithCredit
-} = require('../services/rentBillService')
+const { createRentBillWithCredit } = require('../services/rent/rentBillService')
 
-const {
+const { 
   syncRentBillFinancials,
-  buildRentBillResponse,
+  buildRentBillResponse, 
 } = require('../services/syncRentBillFinancials')
 
-const {
-  syncPaymentFinancials
-} = require('../services/syncPaymentFinancials')
+const { syncPaymentFinancials } = require('../services/syncPaymentFinancials')
 
-const authenticate =
-  require('../middleware/authenticate')
+const authenticate =  require('../middleware/authenticate')
 
-const {
-  requirePermission
-} = require('../middleware/permissions')
+const { requirePermission } = require('../middleware/permissions')
+
+const { logAction } = require('../services/auditService')
+
+const validate = require('../middleware/validate')
+const { 
+  createRentBillSchema,
+  rentBillIdParamSchema,
+  voidBillSchema
+ } = require('../schemas/rentBill.schema')
+
+const { financialLimiter } = require('../middleware/rateLimit')
 
 const prisma = new PrismaClient()
 const rentBillsRouter = Router()
@@ -125,97 +129,98 @@ rentBillsRouter.get('/:id', authenticate, async (req, res) => {
 // CREATE RENT BILL
 // =====================================================
 
-rentBillsRouter.post('/', authenticate, requirePermission('CREATE_BILL'), async (req, res) => {
-  try {
+rentBillsRouter.post(
+  '/',
+  authenticate,
+  requirePermission('CREATE_BILL'),
+  validate(createRentBillSchema),
+  async (req, res) => {
 
-    const {
-      leaseId,
-      dueDate,
-    } = req.body
+    try {
 
-    if (!leaseId || !dueDate) {
-      return res.status(400).json({
-        error:
-          'leaseId and dueDate are required',
-      })
-    }
+      const {
+        leaseId,
+        dueDate
+      } = req.body
 
-    const lease =
-      await prisma.lease.findUnique({
-        where: {
-          id: Number(leaseId),
-        },
 
-        include: {
-          tenant: true,
-          unit: true,
-        },
-      })
+      // ======================================================
+      // CREATE BILL
+      // ======================================================
 
-    if (!lease) {
-      return res.status(404).json({
-        error: 'Lease not found',
-      })
-    }
+      const bill =
+        await prisma.$transaction(async tx => {
 
-    const bill =
-      await prisma.$transaction(async (tx) => {
-
-        const createdBill =
-          await createRentBillWithCredit({
+          return createRentBillWithCredit({
             tx,
-            lease,
-            amount: lease.monthlyRent,
-            dueDate: new Date(dueDate),
+
+            leaseId,
+
+            dueDate,
+
+            auditContext: {
+              userId: req.user.id,
+              userEmail: req.user.email,
+              ipAddress: req.ip
+            }
           })
 
-        await syncRentBillFinancials(
-          tx,
-          createdBill.id
-        )
+        })
 
-        return createdBill
-      })
 
-    const fullBill =
-      await prisma.rentBill.findUnique({
-        where: {
-          id: bill.id,
-        },
+      // ======================================================
+      // LOAD FULL BILL FOR RESPONSE
+      // ======================================================
 
-        include: {
-          lease: {
-            include: {
-              tenant: true,
-              unit: true,
-            },
+      const fullBill =
+        await prisma.rentBill.findUnique({
+          where: {
+            id: bill.id
           },
-        },
+
+          include: {
+            lease: {
+              include: {
+                tenant: true,
+                unit: true
+              }
+            }
+          }
+        })
+
+
+      // ======================================================
+      // RESPONSE
+      // ======================================================
+
+      res.status(201).json(
+        buildRentBillResponse(fullBill)
+      )
+
+    } catch (error) {
+
+      console.error(
+        'Error creating rent bill:',
+        error
+      )
+
+      res.status(
+        error.statusCode || 500
+      ).json({
+        error:
+          error.message ||
+          'Failed to create rent bill'
       })
-
-    res.status(201).json(
-      buildRentBillResponse(fullBill)
-    )
-
-  } catch (e) {
-
-    console.error(
-      'Error creating rent bill:',
-      e
-    )
-
-    res.status(500).json({
-      error: e.message,
-    })
+    }
   }
-})
+)
 
 
 // =====================================================
 // VOID RENT BILL
 // =====================================================
 
-rentBillsRouter.patch('/:id/void', authenticate, requirePermission('VOID_BILL'), async (req, res) => {
+rentBillsRouter.patch('/:id/void', financialLimiter, authenticate, requirePermission('VOID_BILL'), validate(voidBillSchema), async (req, res) => {
   try {
 
     const id = Number(req.params.id)
@@ -350,6 +355,23 @@ rentBillsRouter.patch('/:id/void', authenticate, requirePermission('VOID_BILL'),
         tx,
         bill.id
       )
+
+      // ============================================
+      // 8. AUDIT VOID RENTBILL ACTION
+      // ============================================
+
+      await logAction({
+        tx,
+        userId: req.user.id,
+        userEmail: req.user.email,
+        action: AUDIT_ACTIONS.VOID_RENT_BILL,
+        entityType: AUDIT_ENTITIES.RENT_BILL,
+        entityId: rentBill.id,
+        ipAddress: req.ip,
+        details: {
+          reason: reason
+        }
+      });
     })
 
     res.json({

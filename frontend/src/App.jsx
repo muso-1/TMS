@@ -9,6 +9,14 @@ import WaterBills from './pages/landlord/WaterBills'
 import Rent from './pages/landlord/Rent'
 import Maintenance from './pages/landlord/Maintenance'
 import Payments from './pages/landlord/Payments'
+
+import Login from './pages/Login'
+import ProtectedRoute from './auth/ProtectedRoute'
+import RequireRole from './components/auth/RequireRole'
+import Users from './pages/admin/Users'
+import ChangePassword from './pages/ChangePassword'
+import Audit from './pages/admin/Audit'
+
 // placeholders
 import Reports from './pages/landlord/Reports'
 import Caretakers from './pages/landlord/Caretakers'
@@ -26,18 +34,136 @@ function App() {
           <Header />
           <div className="p-6">
             <Routes>
-              <Route path="/" element={<Navigate to="/landlord/dashboard" />} />
-              {/* Landlord */}
-              <Route path="/landlord/dashboard" element={<Dashboard />} />
-              <Route path="/landlord/tenants" element={<Tenants />} />
-              <Route path="/landlord/water-bills" element={<WaterBills />} />
-              <Route path="/landlord/rent" element={<Rent />} />
-              <Route path="/landlord/maintenance" element={<Maintenance />} />
-              <Route path="/landlord/payments" element={<Payments />} />
-              <Route path="/landlord/reports" element={<Reports />} />
-              <Route path="/landlord/caretakers" element={<Caretakers />} />
-              <Route path="/landlord/leases" element={<LeasesPage />} />
-              {/* Add Caretaker/Tenant routes later */}
+
+              {/* =====================================================
+                  PUBLIC ROUTES
+                  ===================================================== */}
+
+              <Route
+                path="/login"
+                element={<Login />}
+              />
+
+
+              {/* =====================================================
+                  AUTHENTICATED / PROTECTED ROUTES
+                  ===================================================== */}
+
+              <Route element={<ProtectedRoute />}>
+
+                {/* Root redirect */}
+
+                <Route
+                  path="/"
+                  element={
+                    <Navigate
+                      to="/landlord/dashboard"
+                      replace
+                    />
+                  }
+                />
+
+
+                {/* =================================================
+                    LANDLORD ROUTES
+                    ================================================= */}
+
+                <Route
+                  path="/landlord/dashboard"
+                  element={<Dashboard />}
+                />
+
+                <Route
+                  path="/landlord/tenants"
+                  element={<Tenants />}
+                />
+
+                <Route
+                  path="/landlord/water-bills"
+                  element={<WaterBills />}
+                />
+
+                <Route
+                  path="/landlord/rent"
+                  element={<Rent />}
+                />
+
+                <Route
+                  path="/landlord/maintenance"
+                  element={<Maintenance />}
+                />
+
+                <Route
+                  path="/landlord/payments"
+                  element={<Payments />}
+                />
+
+                <Route
+                  path="/landlord/reports"
+                  element={<Reports />}
+                />
+
+                <Route
+                  path="/landlord/caretakers"
+                  element={<Caretakers />}
+                />
+
+                <Route
+                  path="/landlord/leases"
+                  element={<LeasesPage />}
+                />
+
+
+                {/* =================================================
+                    ACCOUNT ROUTES
+                    Available to every authenticated user
+                    ================================================= */}
+
+                <Route
+                  path="/change-password"
+                  element={<ChangePassword />}
+                />
+
+
+                {/* =================================================
+                    ADMIN-ONLY ROUTES
+                    ================================================= */}
+
+                <Route element={<RequireRole role="admin" />}>
+
+                  <Route
+                    path="/admin/users"
+                    element={<Users />}
+                  />
+
+                  <Route
+                    path="/admin/audit"
+                    element={<Audit />}
+                  />
+
+                </Route>
+
+
+                {/* =================================================
+                    FUTURE CARETAKER / TENANT ROUTES
+                    ================================================= */}
+
+                {/*
+
+                <Route
+                  path="/caretaker/dashboard"
+                  element={<CaretakerDashboard />}
+                />
+
+                <Route
+                  path="/tenant/dashboard"
+                  element={<TenantDashboard />}
+                />
+
+                */}
+
+              </Route>
+
             </Routes>
           </div>
         </main>

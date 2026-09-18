@@ -1,0 +1,15 @@
+One improvement I'd make to the engine
+
+There is a small efficiency issue in the current design.
+
+For every water bill you call:
+
+getWaterServiceStatus(tx, bill.unitId)
+
+You already protect against duplicate units with the Map, which is good.
+
+But if you have 100 water bills across 50 units, that's potentially 50 database queries.
+
+For your current system this is probably fine, but eventually I'd change it to fetch the relevant WaterService records in one query.
+
+For now, keep the simpler version while you're building the architecture. We can optimize this once the business rules are stable.

@@ -24,7 +24,7 @@ async function authenticate(
     }
 
     const parts =
-      authHeader.split(' ')
+      authHeader.trim().split(/\s+/)
 
     if (
       parts.length !== 2 ||
@@ -41,6 +41,16 @@ async function authenticate(
 
     const payload =
       verifyAccessToken(token)
+
+    if (
+      !payload ||
+      !payload.userId ||
+      typeof payload.tokenVersion !== 'number'
+    ) {
+      return res.status(401).json({
+        message: 'Invalid token'
+      })
+    }
 
     const user =
       await prisma.user.findUnique({
@@ -59,10 +69,18 @@ async function authenticate(
 
     if (!user.isActive) {
 
-      return res.status(403).json({
+      return res.status(401).json({
         message: 'Account disabled'
       })
 
+    }
+
+    if (
+      user.tokenVersion !== payload.tokenVersion
+    ) {
+      return res.status(401).json({
+        message: "Session expired",
+      });
     }
 
     req.user = {

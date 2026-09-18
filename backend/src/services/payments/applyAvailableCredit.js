@@ -54,7 +54,8 @@ async function applyAvailableCreditToBill({
     const allocationData = {
       paymentId: payment.id,
       billType,
-      amount: toApply
+      amount: toApply,
+      allocationSource: 'credit'
     }
 
     if (billType === 'rent') {

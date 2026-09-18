@@ -2,10 +2,26 @@ const express = require('express')
 
 const router = express.Router()
 
-const {
-  login
-} = require('./auth.controller')
+const { loginLimiter } = require('../middleware/rateLimit')
 
-router.post('/login', login)
+const { 
+  login,
+  refresh,
+  logout
+ } = require('./auth.controller')
+
+const authenticate = require('../middleware/authenticate')
+
+router.post('/login', loginLimiter, login)
+
+router.post('/refresh', refresh)
+
+router.post('/logout', logout)
+
+router.get('/me', authenticate, (req, res) => {
+  res.status(200).json({
+    user: req.user
+  })
+})
 
 module.exports = router

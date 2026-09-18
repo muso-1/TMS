@@ -1,0 +1,11 @@
+const response = pm.response.json()
+
+pm.environment.set(
+  "accessToken",
+  response.accessToken
+)
+
+pm.environment.set(
+  "refreshToken",
+  response.refreshToken
+)

@@ -16,13 +16,26 @@ const leasesRouter = require('./routes/leases')
 const remindersRouter = require('./routes/reminders')
 const dashboardRoutes = require('./routes/dashboard')
 const testRoutes = require('./routes/test')
+const paymentPolicyRoutes = require('./routes/paymentPolicyRoutes')
+const waterServiceRoutes = require('./routes/waterServiceRoutes')
+const adminConfigRoutes = require('./routes/adminConfigRoutes')
+const userRoutes = require('./routes/userRoutes')
+const auditRoutes = require('./routes/auditRoutes')
 
 const app = express();
-app.use(cors());
+app.use(
+  cors({
+    origin: 'http://192.168.100.21:5173',
+
+    credentials: true,
+  })
+);
 app.use(bodyParser.json());
 app.use(express.json());
 
 app.use(cookieParser());
+
+app.set('trust proxy', 1);
 
 app.use('/auth', authRoutes);
 app.use('/api/tenants', tenantRoutes); 
@@ -33,7 +46,12 @@ app.use('/api/maintenance', maintenanceRoutes);
 app.use('/api/payments', paymentsRouter);
 app.use('/api/leases', leasesRouter);
 app.use('/api/reminders', remindersRouter);
-app.use('/api/dashboard', dashboardRoutes)
-app.use('/api/tests', testRoutes)
+app.use('/api/dashboard', dashboardRoutes);
+app.use('/api/tests', testRoutes);
+app.use('/api/payment-policy', paymentPolicyRoutes);
+app.use('/api/water-service', waterServiceRoutes);
+app.use('/admin/config', adminConfigRoutes);
+app.use('/api/users', userRoutes);
+app.use('/api', auditRoutes)
 
 module.exports = app;

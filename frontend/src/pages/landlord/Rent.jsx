@@ -233,7 +233,7 @@ export default function Rent() {
 
       <div className="flex justify-between items-center">
         <button
-          className="bg-black text-black px-3 py-2 rounded"
+          className="bg-black text-white px-3 py-2 rounded"
           onClick={() => setOpenCreate(true)}
         >
           Create Rent Bill

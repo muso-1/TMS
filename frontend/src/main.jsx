@@ -5,13 +5,18 @@ import { Toaster } from 'react-hot-toast'
 import './index.css'
 import App from './App.jsx'
 
+import { AuthProvider, } from './auth/auth.context'
+
 const queryClient = new QueryClient()
+
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
-      <Toaster position="top-right" />
-      <App />
+      <AuthProvider>
+        <Toaster position="top-right" />
+        <App />
+      </AuthProvider>
     </QueryClientProvider>
   </StrictMode>,
 )

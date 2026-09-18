@@ -15,8 +15,12 @@ async function main() {
       10
     )
 
-  await prisma.user.upsert({
 
+  // ======================================================
+  // ADMIN USER
+  // ======================================================
+
+  await prisma.user.upsert({
     where: {
       email: 'admin@test.com'
     },
@@ -24,13 +28,9 @@ async function main() {
     update: {},
 
     create: {
-
       email: 'admin@test.com',
-
       passwordHash,
-
       role: 'admin',
-
       isActive: true
     }
   })
@@ -39,12 +39,18 @@ async function main() {
     'Admin user created'
   )
 
+
+  // ======================================================
+  // ACCOUNTANT USER
+  // ======================================================
+
   await prisma.user.upsert({
     where: {
       email: 'accountant@test.com'
     },
 
     update: {},
+
     create: {
       email: 'accountant@test.com',
       passwordHash,
@@ -57,12 +63,18 @@ async function main() {
     'Accountant user created'
   )
 
+
+  // ======================================================
+  // REGULAR USER
+  // ======================================================
+
   await prisma.user.upsert({
     where: {
       email: 'user@test.com'
     },
 
     update: {},
+
     create: {
       email: 'user@test.com',
       passwordHash,
@@ -74,7 +86,30 @@ async function main() {
   console.log(
     'Regular user created'
   )
+
+
+  // ======================================================
+  // SYSTEM CONFIGURATION
+  // ======================================================
+
+  await prisma.systemConfig.upsert({
+    where: {
+      key: 'WATER_DEFAULT_RATE'
+    },
+
+    update: {},
+
+    create: {
+      key: 'WATER_DEFAULT_RATE',
+      value: '350'
+    }
+  })
+
+  console.log(
+    'Water default rate configured: 350'
+  )
 }
+
 
 main()
   .catch(console.error)
