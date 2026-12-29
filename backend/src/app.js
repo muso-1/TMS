@@ -21,6 +21,7 @@ const waterServiceRoutes = require('./routes/waterServiceRoutes')
 const adminConfigRoutes = require('./routes/adminConfigRoutes')
 const userRoutes = require('./routes/userRoutes')
 const auditRoutes = require('./routes/auditRoutes')
+const darajaRoutes = require('./routes/darajaRoutes')
 
 const app = express();
 app.use(
@@ -52,6 +53,17 @@ app.use('/api/payment-policy', paymentPolicyRoutes);
 app.use('/api/water-service', waterServiceRoutes);
 app.use('/admin/config', adminConfigRoutes);
 app.use('/api/users', userRoutes);
-app.use('/api', auditRoutes)
+app.use('/api', auditRoutes);
+app.use((req, res, next) => {
+    console.log('\n--- INCOMING HTTP REQUEST ---')
+    console.log('Time:', new Date().toISOString())
+    console.log('Method:', req.method)
+    console.log('URL:', req.originalUrl)
+    console.log('IP:', req.ip)
+
+    next()
+});
+
+app.use('/api/daraja', darajaRoutes);
 
 module.exports = app;

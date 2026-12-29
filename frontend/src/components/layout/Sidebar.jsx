@@ -167,6 +167,14 @@ export default function Sidebar() {
               Audit Viewer
             </NavLink>
 
+            <NavLink
+              className={({ isActive }) =>
+                `${base} ${isActive ? active : ''}`
+              }
+              to="/admin/config"
+            >
+              Settings
+            </NavLink>
           </>
 
         )}

@@ -18,6 +18,7 @@ model Tenant {
   name        String
   email       String        @unique
   phone       String
+  paymentReference String @unique
   
   units       Unit[]        
   leases      Lease[]       
@@ -170,6 +171,19 @@ model WaterMeterReading {
   @@unique([unitId, billingCycle])
 }
 
+enum PaymentMethod {
+  cash
+  bank
+  mpesa
+}
+
+enum PaymentProvider { 
+  MANUAL 
+  MPESA_C2B 
+  MPESA_STK 
+  BANK 
+}
+
 model Payment {
   id         Int       @id @default(autoincrement())
   tenantId   Int
@@ -180,8 +194,12 @@ model Payment {
   unappliedAmount Float @default(0)
 
   paidAt     DateTime  @default(now())
-  method     String?
+  method     PaymentMethod
   reference  String?
+
+  provider   PaymentProvider @default(MANUAL)
+  providerReference String?
+
   note       String?
 
   allocations PaymentAllocation[]
@@ -193,8 +211,11 @@ model Payment {
   createdAt  DateTime  @default(now())
   updatedAt  DateTime  @updatedAt
 
+  webhooks PaymentWebhook[]
+
   @@index([tenantId])
   @@index([paidAt])
+  @@unique([provider, providerReference])
 }
 
 enum PaymentAllocationSource {
@@ -237,6 +258,34 @@ model PaymentAllocation {
   @@index([billType])
 }
 
+enum PaymentWebhookStatus { 
+  RECEIVED 
+  PROCESSING 
+  PROCESSED 
+  FAILED 
+}
+
+model PaymentWebhook { 
+  id String @id @default(cuid()) 
+  
+  provider PaymentProvider 
+  providerReference String 
+  payload Json 
+  status PaymentWebhookStatus @default(RECEIVED) 
+  receivedAt DateTime @default(now()) 
+  processedAt DateTime? 
+  errorMessage String? 
+  
+  paymentId Int? 
+  payment Payment?  @relation(fields: [paymentId], references: [id])
+  
+  createdAt DateTime @default(now()) 
+  updatedAt DateTime @updatedAt 
+  
+  @@unique([provider, providerReference]) 
+  @@index([status]) 
+  @@index([receivedAt]) 
+}
 
 model Maintenance {
   id          Int      @id @default(autoincrement())
@@ -283,7 +332,7 @@ model AuditLog {
   userEmail     String?
   action        String
   entityType    String
-  entityId      Int?
+  entityId      String?
   details       Json?
   ipAddress     String?
   createdAt     DateTime @default(now())

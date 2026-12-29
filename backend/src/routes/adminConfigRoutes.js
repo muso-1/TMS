@@ -2,6 +2,8 @@ const express = require('express')
 
 const router = express.Router()
 
+const prisma = require('../lib/prisma')
+
 const authenticate = require('../middleware/authenticate')
 const { requirePermission } = require('../middleware/permissions')
 

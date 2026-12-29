@@ -10,32 +10,51 @@ const validate = require('../middleware/validate')
 
 const { createTenantSchema } = require('../schemas/tenant.schema')
 
+const { createTenant } = require('../services/tenantService')
+
 // ======================================================
 // CREATE TENANT
 // ======================================================
-router.post('/', authenticate, validate(createTenantSchema), async (req, res) => {
-  try {
-    const { name, email, phone } = req.body
+router.post(
+  '/',
+  authenticate,
+  validate(createTenantSchema),
 
-    if (!name || !email) {
-      return res.status(400).json({
-        error: 'Name and email are required'
+  async (req, res) => {
+
+    try {
+
+      const {
+        name,
+        email,
+        phone
+      } = req.validated.body
+
+      const tenant =
+        await createTenant({
+          name,
+          email,
+          phone
+        })
+
+      return res.status(201).json(
+        tenant
+      )
+
+    } catch (error) {
+
+      console.error(
+        'Error creating tenant:',
+        error
+      )
+
+      return res.status(500).json({
+        error:
+          'Error creating tenant'
       })
     }
-
-    const tenant = await prisma.tenant.create({
-      data: { name, email, phone }
-    })
-
-    res.status(201).json(tenant)
-
-  } catch (error) {
-    console.error(error)
-    res.status(500).json({
-      error: 'Error creating tenant'
-    })
   }
-})
+)
 
 
 // ======================================================
@@ -153,6 +172,7 @@ router.get('/', authenticate, async (req, res) => {
           name: t.name,
           email: t.email,
           phone: t.phone,
+          paymentReference: t.paymentReference,
 
           units: t.units,
 

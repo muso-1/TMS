@@ -6,5 +6,6 @@ module.exports = {
   PAYMENT: 'Payment',
   PAYMENT_ALLOCATION: 'PaymentAllocation',
   PAYMENT_POLICY: 'PaymentPolicy',
+  PAYMENT_WEBHOOK: 'PaymentWebhook',
   SETTINGS: 'Settings'
 };

@@ -12,9 +12,24 @@ const {
   syncPaymentFinancials
 } = require('../syncPaymentFinancials')
 
-const { logAction } = require('../auditService')
-const AUDIT_ACTIONS = require('../../utils/auditActions')
-const AUDIT_ENTITIES = require('../../utils/auditEntities')
+const {
+  logAction
+} = require('../auditService')
+
+const AUDIT_ACTIONS =
+  require('../../utils/auditActions')
+
+const AUDIT_ENTITIES =
+  require('../../utils/auditEntities')
+
+
+const VALID_PAYMENT_PROVIDERS = [
+  'MANUAL',
+  'MPESA_C2B',
+  'MPESA_STK',
+  'BANK'
+]
+
 
 async function applyPayment({
   tenantId,
@@ -22,8 +37,12 @@ async function applyPayment({
   paidAt,
   method,
   reference,
+
+  provider = 'MANUAL',
+  providerReference = null,
+
   note,
-  
+
   auditContext
 }) {
 
@@ -31,11 +50,16 @@ async function applyPayment({
   // VALIDATION
   // ==================================================
 
-  const paymentAmount = Number(amount)
+  const paymentAmount =
+    Number(amount)
+
 
   if (!tenantId) {
-    throw new Error('tenantId is required')
+    throw new Error(
+      'tenantId is required'
+    )
   }
+
 
   if (
     !Number.isFinite(paymentAmount) ||
@@ -46,6 +70,32 @@ async function applyPayment({
     )
   }
 
+
+  if (
+    !VALID_PAYMENT_PROVIDERS.includes(
+      provider
+    )
+  ) {
+    throw new Error(
+      `Unsupported payment provider: ${provider}`
+    )
+  }
+
+
+  if (
+    provider !== 'MANUAL' &&
+    !providerReference
+  ) {
+    throw new Error(
+      'providerReference is required for external payment providers'
+    )
+  }
+
+
+  // ==================================================
+  // TRANSACTION
+  // ==================================================
+
   return prisma.$transaction(async (tx) => {
 
     // ==================================================
@@ -54,6 +104,7 @@ async function applyPayment({
 
     const tenant =
       await tx.tenant.findUnique({
+
         where: {
           id: tenantId
         },
@@ -63,19 +114,101 @@ async function applyPayment({
         }
       })
 
+
     if (!tenant) {
       throw new Error(
         'Tenant not found'
       )
     }
 
+
+    // ==================================================
+    // PAYMENT IDEMPOTENCY PRE-CHECK
+    //
+    // This is an optimisation only.
+    // The database unique constraint remains
+    // the authoritative protection.
+    // ==================================================
+
+    if (providerReference) {
+
+      const existingPayment =
+        await tx.payment.findUnique({
+
+          where: {
+            provider_providerReference: {
+              provider,
+              providerReference
+            }
+          }
+        })
+
+
+      if (existingPayment) {
+
+        // ----------------------------------------------
+        // IMPORTANT:
+        // The same provider transaction must not be
+        // associated with another tenant.
+        // ----------------------------------------------
+
+        if (
+          existingPayment.tenantId !==
+          tenantId
+        ) {
+          throw new Error(
+            'Provider transaction already belongs to another tenant'
+          )
+        }
+
+
+        // ----------------------------------------------
+        // Validate the duplicate request against the
+        // original financial payment.
+        // ----------------------------------------------
+
+        if (
+          existingPayment.amountReceived !==
+          paymentAmount
+        ) {
+          throw new Error(
+            'Provider transaction already exists with a different amount'
+          )
+        }
+
+
+        return {
+
+          duplicate: true,
+
+          paymentId:
+            existingPayment.id,
+
+          amountReceived:
+            existingPayment.amountReceived,
+
+          totalAllocated:
+            existingPayment.totalAllocated,
+
+          unappliedAmount:
+            existingPayment.unappliedAmount,
+
+          allocationMode:
+            'existing',
+
+          allocations: []
+        }
+      }
+    }
+
+
     // ==================================================
     // LOAD GLOBAL PAYMENT POLICY
-    // SINGLE-PROPERTY SYSTEM
     // ==================================================
 
     const policy =
       await getPolicy(tx)
+
 
     if (!policy) {
       throw new Error(
@@ -83,70 +216,186 @@ async function applyPayment({
       )
     }
 
+
     // ==================================================
     // CREATE PAYMENT
+    //
+    // The unique constraint:
+    //
+    // @@unique([
+    //   provider,
+    //   providerReference
+    // ])
+    //
+    // is the final idempotency protection.
     // ==================================================
 
-    const payment =
-      await tx.payment.create({
-        data: {
+    let payment
 
-          tenantId,
+    try {
 
-          amountReceived:
-            paymentAmount,
+      payment =
+        await tx.payment.create({
 
-          // Snapshot initialized here.
-          // syncPaymentFinancials() becomes
-          // authoritative after allocations.
-          totalAllocated: 0,
+          data: {
 
-          unappliedAmount:
-            paymentAmount,
+            tenantId,
 
-          paidAt:
-            paidAt
-              ? new Date(paidAt)
-              : new Date(),
+            amountReceived:
+              paymentAmount,
 
-          method,
-          reference,
-          note
+            totalAllocated:
+              0,
+
+            unappliedAmount:
+              paymentAmount,
+
+            paidAt:
+              paidAt
+                ? new Date(paidAt)
+                : new Date(),
+
+            method,
+
+            reference,
+
+            provider,
+
+            providerReference,
+
+            note
+          }
+        })
+
+    } catch (error) {
+
+      // ==================================================
+      // CONCURRENT DUPLICATE
+      // ==================================================
+
+      if (
+        error.code === 'P2002' &&
+        providerReference
+      ) {
+
+        const existingPayment =
+          await tx.payment.findUnique({
+
+            where: {
+              provider_providerReference: {
+                provider,
+                providerReference
+              }
+            }
+          })
+
+
+        if (existingPayment) {
+
+          if (
+            existingPayment.tenantId !==
+            tenantId
+          ) {
+            throw new Error(
+              'Provider transaction already belongs to another tenant'
+            )
+          }
+
+
+          if (
+            existingPayment.amountReceived !==
+            paymentAmount
+          ) {
+            throw new Error(
+              'Provider transaction already exists with a different amount'
+            )
+          }
+
+
+          return {
+
+            duplicate: true,
+
+            paymentId:
+              existingPayment.id,
+
+            amountReceived:
+              existingPayment.amountReceived,
+
+            totalAllocated:
+              existingPayment.totalAllocated,
+
+            unappliedAmount:
+              existingPayment.unappliedAmount,
+
+            allocationMode:
+              'existing',
+
+            allocations: []
+          }
         }
-      })
+      }
+
+
+      throw error
+    }
+
+
+    // ==================================================
+    // AUDIT PAYMENT CREATION
+    // ==================================================
 
     await logAction({
+
       tx,
+
       userId:
-        auditContext.userId,
+        auditContext?.userId || null,
+
       userEmail:
-        auditContext.userEmail,
+        auditContext?.userEmail ||
+        'system',
+
       action:
         AUDIT_ACTIONS.RECORD_PAYMENT,
+
       entityType:
         AUDIT_ENTITIES.PAYMENT,
+
       entityId:
         payment.id,
+
       ipAddress:
-        auditContext.ipAddress,
+        auditContext?.ipAddress ||
+        null,
+
       details: {
+
         tenantId,
+
         amountReceived:
           payment.amountReceived,
-        paidAt: 
+
+        paidAt:
           payment.paidAt,
-        method:
-          payment.method,
-        reference:
-          payment.reference
+
+        method,
+
+        reference,
+
+        provider,
+
+        providerReference
       }
     })
 
-    let allocations = []
 
     // ==================================================
     // AUTOMATIC ALLOCATION
     // ==================================================
+
+    let allocations = []
+
 
     if (
       policy.allocationMode ===
@@ -155,26 +404,30 @@ async function applyPayment({
 
       allocations =
         await allocatePaymentAutomatically({
+
           tx,
-          paymentId: payment.id,
+
+          paymentId:
+            payment.id,
+
           tenantId,
+
           paymentAmount,
+
           policy,
 
           auditContext
         })
     }
 
+
     // ==================================================
     // MANUAL MODE
     // ==================================================
 
     /*
-      In manual mode, no PaymentAllocation records
+      In manual mode no PaymentAllocation records
       are created here.
-
-      Payment remains unapplied until an authorized
-      user explicitly allocates it.
 
       Example:
 
@@ -182,6 +435,7 @@ async function applyPayment({
       totalAllocated = 0
       unappliedAmount = 30,000
     */
+
 
     // ==================================================
     // SYNCHRONIZE PAYMENT SNAPSHOT
@@ -192,18 +446,23 @@ async function applyPayment({
       payment.id
     )
 
+
     // ==================================================
     // FETCH FINAL PAYMENT STATE
     // ==================================================
 
     const syncedPayment =
       await tx.payment.findUnique({
+
         where: {
           id: payment.id
         }
       })
 
+
     return {
+
+      duplicate: false,
 
       paymentId:
         payment.id,
@@ -224,6 +483,7 @@ async function applyPayment({
     }
   })
 }
+
 
 module.exports = {
   applyPayment

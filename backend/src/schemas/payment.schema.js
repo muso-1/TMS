@@ -1,32 +1,21 @@
 const { z } = require('zod')
 
 const createPaymentSchema = z.object({
-  tenantId: z
-    .number()
-    .int()
-    .positive(),
+  tenantId: z.coerce.number().int().positive(),
 
-  amount: z
-    .number()
-    .positive(),
+  amount: z.coerce.number().positive(),
 
-  paidAt: z
-    .string()
-    .datetime(),
+  paidAt: z.string().datetime().optional(),
 
-  method: z
-    .string()
-    .min(1),
+  method: z.enum([
+    'cash',
+    'bank',
+    'mpesa'
+  ]),
 
-  reference: z
-    .string()
-    .min(1)
-    .optional(),
+  reference: z.string().trim().optional(),
 
-  note: z
-    .string()
-    .min(1)
-    .optional()
+  note: z.string().trim().optional()
 }).strict()
 
 const paymentQuerySchema = z.object({

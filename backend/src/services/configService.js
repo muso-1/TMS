@@ -1,6 +1,9 @@
 const prisma = require('../lib/prisma')
 
-const { isSupportedConfigKey } = require('../utils/configKeys')
+const { 
+  isSupportedConfigKey,
+  getConfigDefinition
+ } = require('../utils/configKeys')
 
 async function get(key, db = prisma) {
 

@@ -16,7 +16,7 @@ async function logAction({
       userEmail,
       action,
       entityType,
-      entityId,
+      entityId: entityId != null ? String(entityId) : null,
       details,
       ipAddress
     }

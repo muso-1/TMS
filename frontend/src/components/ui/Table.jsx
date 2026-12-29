@@ -1,7 +1,7 @@
 export default function Table({ columns = [], data = [] }) {
   return (
     <div className="overflow-x-auto bg-white border rounded">
-      <table className="min-w-full text-sm">
+      <table className="min-w-full text-sm text-left">
         <thead className="bg-gray-50 text-left">
           <tr>{columns.map(c => <th key={c.key} className="px-4 py-2">{c.header}</th>)}</tr>
         </thead>

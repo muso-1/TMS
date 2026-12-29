@@ -16,6 +16,7 @@ import RequireRole from './components/auth/RequireRole'
 import Users from './pages/admin/Users'
 import ChangePassword from './pages/ChangePassword'
 import Audit from './pages/admin/Audit'
+import SystemConfig from './pages/admin/systemConfig'
 
 // placeholders
 import Reports from './pages/landlord/Reports'
@@ -139,6 +140,11 @@ function App() {
                   <Route
                     path="/admin/audit"
                     element={<Audit />}
+                  />
+
+                  <Route
+                    path="/admin/config"
+                    element={<SystemConfig />}
                   />
 
                 </Route>

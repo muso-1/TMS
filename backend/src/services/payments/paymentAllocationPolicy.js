@@ -52,3 +52,8 @@ function getBillPriority({
 
   return matchingPriority.priority
 }
+
+module.exports = {
+  getPolicy,
+  getBillPriority
+}
