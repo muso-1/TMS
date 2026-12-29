@@ -4,6 +4,8 @@ import {
 
 import {
   useNavigate,
+  useLocation,
+  Link,
 } from 'react-router-dom'
 
 import {
@@ -29,6 +31,10 @@ export default function Login() {
 
   const [loading, setLoading] =
     useState(false)
+
+  const location = useLocation()
+
+  const successMessage = location.state?.message
 
   async function handleSubmit(e) {
 
@@ -72,6 +78,12 @@ export default function Login() {
           TMS Login
         </h1>
 
+        {successMessage && (
+          <div className="rounded-md bg-green-50 p-3 text-green-600">
+            {successMessage}
+          </div>
+        )}
+
         {error && (
           <div className="rounded-md bg-red-50 p-3 text-red-600">
             {error}
@@ -99,6 +111,13 @@ export default function Login() {
           required
           className="w-full rounded-md border border-slate-300 p-2 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-200"
         />
+
+          <Link
+            to="/forgot-password"
+            className="text-sm text-blue-600 hover:underline"
+          >
+            Forgot Password?
+          </Link>
 
         <button
           type="submit"

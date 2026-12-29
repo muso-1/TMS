@@ -26,7 +26,7 @@ const darajaRoutes = require('./routes/darajaRoutes')
 const app = express();
 app.use(
   cors({
-    origin: 'http://192.168.100.21:5173',
+    origin: 'http://192.168.8.14:5173',
 
     credentials: true,
   })

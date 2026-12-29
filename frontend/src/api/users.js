@@ -53,3 +53,30 @@ export const changeOwnPassword = async (data) => {
 
   return response.data
 }
+
+// Request a password reset link
+export async function forgotPassword(email) {
+  const response = await api.post(
+    '/users/forgot-password',
+    { email }
+  )
+
+  return response.data
+}
+
+
+// Complete password reset using the emailed token
+export async function resetPassword({
+  token,
+  newPassword,
+}) {
+  const response = await api.post(
+    '/users/reset-password',
+    {
+      token,
+      newPassword,
+    }
+  )
+
+  return response.data
+}

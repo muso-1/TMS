@@ -15,12 +15,19 @@ const validate =
   require("../middleware/validate");
 
 const {
+  forgotPasswordLimiter,
+  passwordResetLimiter
+} =  require("../middleware/rateLimit");
+
+const {
   createUserSchema,
   updateUserSchema,
   resetPasswordSchema,
   changePasswordSchema,
   userIdSchema,
   listUsersSchema,
+  forgotPasswordSchema,
+  passwordResetSchema
 } = require("../schemas/user.schema");
 
 router.get(
@@ -70,6 +77,20 @@ router.post(
   validate(userIdSchema, "params"),
   validate(resetPasswordSchema, "body"),
   userController.resetPassword
+);
+
+router.post(
+  "/forgot-password",
+  forgotPasswordLimiter,
+  validate(forgotPasswordSchema),
+  userController.forgotPassword
+);
+
+router.post(
+  "/reset-password",
+  passwordResetLimiter,
+  validate(passwordResetSchema),
+  userController.completePasswordReset
 );
 
 module.exports = router

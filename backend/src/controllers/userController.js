@@ -1,5 +1,13 @@
 const userService = require("../services/userService");
 
+const {
+  forgotPassword: forgotPasswordService,
+} = require("../services/auth/forgotPassword");
+
+const {
+  resetPassword: resetPasswordService,
+} = require("../services/auth/resetPassword");
+
 async function getUsers(req, res, next) {
   try {
     
@@ -128,6 +136,45 @@ async function changeOwnPassword(req, res, next) {
   }
 }
 
+
+async function forgotPassword(req, res, next) {
+  try {
+    await forgotPasswordService({
+      email: req.body.email,
+    });
+
+    res.status(200).json({
+      message:
+        "If an account exists with that email, " +
+        "a password reset link will be sent.",
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function completePasswordReset(req, res, next) {
+  try {
+    await resetPasswordService({
+      token: req.body.token,
+      newPassword: req.body.newPassword,
+
+      auditContext: {
+        userId: null,
+        userEmail: null,
+        ipAddress: req.ip,
+      },
+    });
+
+    res.status(200).json({
+      message:
+        "Password reset successfully. Please log in.",
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
 module.exports = {
   getUsers,
   createUser,
@@ -135,4 +182,6 @@ module.exports = {
   deleteUser,
   resetPassword,
   changeOwnPassword,
+  forgotPassword,
+  completePasswordReset,
 };

@@ -109,6 +109,22 @@ const listUsersSchema = z.object({
     .optional(),
 });
 
+// Forgot password request
+const forgotPasswordSchema = z.object({
+  email: z.string()
+    .trim()
+    .email("Please provide a valid email address"),
+});
+
+// Complete password reset request
+const passwordResetSchema = z.object({
+  token: z.string()
+    .length(64, "Invalid reset token")
+    .regex(/^[a-f0-9]+$/, "Invalid reset token"),
+
+  newPassword: resetPasswordSchema,
+});
+
 module.exports = {
   createUserSchema,
   updateUserSchema,
@@ -116,4 +132,6 @@ module.exports = {
   changePasswordSchema,
   userIdSchema,
   listUsersSchema,
+  forgotPasswordSchema,
+  passwordResetSchema
 };

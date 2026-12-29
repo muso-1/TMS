@@ -322,6 +322,7 @@ model User {
   updatedAt     DateTime @updatedAt
 
   auditLogs     AuditLog[]
+  passwordResetTokens PasswordResetToken[]
 }
 
 model AuditLog {
@@ -380,5 +381,24 @@ model PaymentPolicyPriority {
   paymentPolicy   PaymentPolicy @relation( fields: [paymentPolicyId], references: [id], onDelete: Cascade )
 
   @@index([ paymentPolicyId, priority ])
+}
+
+
+model PasswordResetToken {
+  id        Int       @id @default(autoincrement())
+
+  userId    Int
+
+  tokenHash String    @unique
+
+  expiresAt DateTime
+
+  usedAt    DateTime?
+
+  createdAt DateTime  @default(now())
+
+  user      User      @relation( fields: [userId], references: [id], onDelete: Cascade )
+
+  @@index([userId])
 }
 

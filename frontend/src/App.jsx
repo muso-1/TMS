@@ -15,6 +15,8 @@ import ProtectedRoute from './auth/ProtectedRoute'
 import RequireRole from './components/auth/RequireRole'
 import Users from './pages/admin/Users'
 import ChangePassword from './pages/ChangePassword'
+import ForgotPassword from './pages/ForgotPassword'
+import ResetPassword from './pages/ResetPassword'
 import Audit from './pages/admin/Audit'
 import SystemConfig from './pages/admin/systemConfig'
 
@@ -43,6 +45,16 @@ function App() {
               <Route
                 path="/login"
                 element={<Login />}
+              />
+
+              <Route
+                path="/forgot-password"
+                element={<ForgotPassword />}
+              />
+
+              <Route
+                path="/reset-password/:token"
+                element={<ResetPassword />}
               />
 
 
