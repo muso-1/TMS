@@ -1,17 +1,29 @@
+
 const {
   PrismaClient
 } = require('@prisma/client')
 
 const prisma = new PrismaClient()
 
-const waterBillingEngine = require('./waterBillingEngine')
+const waterBillingEngine =
+  require('./waterBillingEngine')
 
-const { logAction } = require('../auditService')
-const AUDIT_ACTIONS = require('../../utils/auditActions')
-const AUDIT_ENTITIES = require('../../utils/auditEntities')
+const {
+  logAction
+} = require('../auditService')
+
+const AUDIT_ACTIONS =
+  require('../../utils/auditActions')
+
+const AUDIT_ENTITIES =
+  require('../../utils/auditEntities')
 
 
 const waterBillingService = {
+
+  // ==================================================
+  // CREATE WATER BILLS
+  // ==================================================
 
   async createWaterBills({
     billsData,
@@ -24,7 +36,7 @@ const waterBillingService = {
       async (tx) => {
 
         // ==========================================
-        // CREATE WATER BILLS
+        // 1. CREATE OR REPLACE WATER BILLS
         // ==========================================
 
         const result =
@@ -34,26 +46,50 @@ const waterBillingService = {
           )
 
         // ==========================================
-        // GET NEW BILLS ONLY
+        // 2. IDENTIFY REPLACEMENTS
+        // ==========================================
+
+        const replacements =
+          result.filter(
+            item => item.replaced === true
+          )
+
+        // ==========================================
+        // 3. GET CREATED AND REPLACED BILLS
         // ==========================================
 
         const newBills =
           result
             .filter(
-              item => item.created
+              item => item.created === true
             )
             .map(
               item => item.bill
             )
 
         // ==========================================
-        // AUDIT
+        // 4. SEPARATE FIRST-TIME CREATIONS
         // ==========================================
 
-        if (newBills.length) {
+        const firstTimeBills =
+          result
+            .filter(
+              item =>
+                item.created === true &&
+                item.replaced !== true
+            )
+            .map(
+              item => item.bill
+            )
+
+        // ==========================================
+        // 5. AUDIT FIRST-TIME CREATIONS
+        // ==========================================
+
+        if (firstTimeBills.length) {
 
           const isBulk =
-            newBills.length > 1
+            firstTimeBills.length > 1
 
           await logAction({
 
@@ -72,55 +108,147 @@ const waterBillingService = {
 
             entityId: isBulk
               ? null
-              : newBills[0].id,
+              : firstTimeBills[0].id,
 
             ipAddress,
 
-            details: isBulk
-              ? {
-                  billingCycle:
-                    newBills[0].billingCycle,
+            details: {
 
-                  billCount:
-                    newBills.length,
+              operation:
+                isBulk
+                  ? 'BULK_WATER_BILL_CREATION'
+                  : 'WATER_BILL_CREATION',
 
-                  billIds:
-                    newBills.map(
-                      bill => bill.id
-                    ),
+              billCount:
+                firstTimeBills.length,
 
-                  tenantIds:
-                    newBills.map(
-                      bill => bill.tenantId
-                    ),
+              billIds:
+                firstTimeBills.map(
+                  bill => bill.id
+                ),
 
-                  unitIds:
-                    newBills.map(
-                      bill => bill.unitId
+              billingCycles:
+                [
+                  ...new Set(
+                    firstTimeBills.map(
+                      bill => bill.billingCycle
                     )
-                }
+                  )
+                ],
 
-              : {
-                  tenantId:
-                    newBills[0].tenantId,
+              tenantIds:
+                firstTimeBills.map(
+                  bill => bill.tenantId
+                ),
 
-                  unitId:
-                    newBills[0].unitId,
+              unitIds:
+                firstTimeBills.map(
+                  bill => bill.unitId
+                )
 
-                  billingCycle:
-                    newBills[0].billingCycle
-                }
+            }
           })
         }
 
         // ==========================================
-        // RETURN RESULT
+        // 6. AUDIT REPLACEMENTS
+        // ==========================================
+
+        if (replacements.length) {
+
+          const isBulkReplacement =
+            replacements.length > 1
+
+          await logAction({
+
+            tx,
+
+            userId,
+
+            userEmail,
+
+            action: isBulkReplacement
+              ? AUDIT_ACTIONS.CREATE_WATER_BILLS
+              : AUDIT_ACTIONS.CREATE_WATER_BILL,
+
+            entityType:
+              AUDIT_ENTITIES.WATER_BILL,
+
+            entityId: isBulkReplacement
+              ? null
+              : replacements[0].bill.id,
+
+            ipAddress,
+
+            details: {
+
+              operation:
+                isBulkReplacement
+                  ? 'BULK_WATER_BILL_REPLACEMENT'
+                  : 'WATER_BILL_REPLACEMENT',
+
+              replacementCount:
+                replacements.length,
+
+              replacements:
+                replacements.map(item => ({
+
+                  billId:
+                    item.bill.id,
+
+                  tenantId:
+                    item.bill.tenantId,
+
+                  unitId:
+                    item.bill.unitId,
+
+                  billingCycle:
+                    item.bill.billingCycle,
+
+                  previousBill:
+                    item.previousBillSnapshot,
+
+                  replacementBill: {
+
+                    previousReading:
+                      item.bill.previousReading,
+
+                    currentReading:
+                      item.bill.currentReading,
+
+                    unitsUsed:
+                      item.bill.unitsUsed,
+
+                    ratePerUnit:
+                      item.bill.ratePerUnit,
+
+                    amount:
+                      item.bill.amount
+
+                  }
+
+                }))
+
+            }
+          })
+        }
+
+        // ==========================================
+        // 7. RETURN RESULT
         // ==========================================
 
         return {
+
           result,
-          newBills
+
+          newBills,
+
+          firstTimeBills,
+
+          replacements
+
         }
+
       }
     )
   }

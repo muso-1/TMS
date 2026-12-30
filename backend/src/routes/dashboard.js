@@ -1,96 +1,146 @@
+
 const express = require('express')
 const router = express.Router()
 
-const { resolvePeriod } = require('../lib/period')
+const { resolveBillingPeriod } =
+  require('../lib/period')
 
 const {
-  getBillSumsByPeriod,
   getRentSummary,
   getWaterSummary,
+  getPaymentsReceivedByPeriod,
+  getAllocationsCreatedByPeriod,
 } = require('../services/dashboard.service')
+
+const prisma = require('../lib/prisma')
 
 const authenticate = require('../middleware/authenticate')
 
+
 router.get('/summary', authenticate, async (req, res) => {
   try {
-    const { from, to } = resolvePeriod(req)
+    const { billingPeriod } = req.query
 
-    console.log('Dashboard period:', { from, to })
+    const tenantId =
+      req.query.tenantId === undefined ||
+      req.query.tenantId === ''
+        ? undefined
+        : Number(req.query.tenantId)
+
+    if (
+      tenantId !== undefined &&
+      (!Number.isSafeInteger(tenantId) || tenantId <= 0)
+    ) {
+      return res.status(400).json({
+        error: 'Invalid tenant ID',
+      })
+    }
+
+    const {
+      billingPeriod: selectedPeriod,
+      from,
+      toExclusive,
+    } = resolveBillingPeriod(billingPeriod)
 
     const [
-      ledgerSums,
       rentSnapshot,
       waterSnapshot,
+      paymentsReceived,
+      allocationsCreated,
     ] = await Promise.all([
-      getBillSumsByPeriod(from, to),
-      getRentSummary(from, to),
-      getWaterSummary(from, to),
+      getRentSummary(from, toExclusive, tenantId),
+
+      getWaterSummary(selectedPeriod, tenantId),
+
+      getPaymentsReceivedByPeriod(
+        from,
+        toExclusive,
+        tenantId
+      ),
+
+      getAllocationsCreatedByPeriod(
+        from,
+        toExclusive,
+        tenantId
+      ),
     ])
 
-    // =====================================================
-    // LEDGER (SOURCE OF TRUTH FOR MONEY FLOW)
-    // =====================================================
-    const rentCollections = ledgerSums?.rentPaid ?? 0
-    const waterCollections = ledgerSums?.waterPaid ?? 0
+    // All-period receivables, respecting tenant filter.
+    const [
+      allRent,
+      allWater,
+    ] = await Promise.all([
+      getRentSummary(null, null, tenantId),
+      getWaterSummary(null, tenantId),
+    ])
 
-    const collections = {
-      rent: rentCollections,
-      water: waterCollections,
-      total: rentCollections + waterCollections,
-    }
-
-    // =====================================================
-    // RENT SNAPSHOT (BILL STATE)
-    // =====================================================
     const rent = {
-      billed: rentSnapshot?.billed ?? 0,
-      paid: rentSnapshot?.paid ?? 0,
-      outstanding: rentSnapshot?.outstanding ?? 0,
+      billed: rentSnapshot.billed,
+      paid: rentSnapshot.paid,
+      outstanding: rentSnapshot.outstanding,
     }
 
-    const rentBills = {
-      fullyPaid: rentSnapshot?.fullyPaid ?? 0,
-      partiallyPaid: rentSnapshot?.partiallyPaid ?? 0,
-      unpaid: rentSnapshot?.unpaid ?? 0,
-      overdue: rentSnapshot?.overdue ?? 0,
-    }
-
-    // =====================================================
-    // WATER SNAPSHOT (BILL STATE)
-    // =====================================================
     const water = {
-      billed: waterSnapshot?.billed ?? 0,
-      paid: waterSnapshot?.paid ?? 0,
-      outstanding: waterSnapshot?.outstanding ?? 0,
+      billed: waterSnapshot.billed,
+      paid: waterSnapshot.paid,
+      outstanding: waterSnapshot.outstanding,
     }
 
-    const waterBills = {
-      fullyPaid: waterSnapshot?.fullyPaid ?? 0,
-      partiallyPaid: waterSnapshot?.partiallyPaid ?? 0,
-      unpaid: waterSnapshot?.unpaid ?? 0,
-      overdue: waterSnapshot?.overdue ?? 0,
+    const totalOutstandingReceivables = {
+      rent: allRent.outstanding,
+      water: allWater.outstanding,
+      total:
+        allRent.outstanding +
+        allWater.outstanding,
     }
 
-    // =====================================================
-    // RESPONSE (CLEAR HYBRID SEPARATION)
-    // =====================================================
     res.json({
-      period: { from, to },
+      period: {
+        billingPeriod: selectedPeriod,
+        from,
+        toExclusive,
+      },
 
-      collections, // ledger-only
+      paymentsReceived: {
+        total: paymentsReceived,
+      },
+
+      allocationsCreated,
 
       rent,
+
       water,
 
-      rentBills,
-      waterBills,
-    })
+      rentBills: {
+        fullyPaid: rentSnapshot.fullyPaid,
+        partiallyPaid: rentSnapshot.partiallyPaid,
+        unpaid: rentSnapshot.unpaid,
+        overdue: rentSnapshot.overdue,
+      },
 
+      waterBills: {
+        fullyPaid: waterSnapshot.fullyPaid,
+        partiallyPaid: waterSnapshot.partiallyPaid,
+        unpaid: waterSnapshot.unpaid,
+        overdue: waterSnapshot.overdue,
+      },
+
+      periodOutstanding:
+        rent.outstanding + water.outstanding,
+
+      totalOutstandingReceivables,
+    })
   } catch (e) {
+    if (e.message === 'INVALID_BILLING_PERIOD') {
+      return res.status(400).json({
+        error: 'Billing period must use YYYY-MM format',
+      })
+    }
+
     console.error('Dashboard summary error:', e)
 
     res.status(500).json({
-      error: e.message,
+      error: 'Unable to retrieve dashboard summary',
     })
   }
 })

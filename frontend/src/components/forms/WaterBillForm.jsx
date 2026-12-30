@@ -86,7 +86,11 @@ export default function WaterBillForm({
             d.currentReading
           ),
 
-          dueDate: d.dueDate,
+          dueDate: new Date(
+            `${d.dueDate}T00:00:00.000Z`
+          ).toISOString(),
+          
+          billingCycle: d.billingCycle,
         })
       )}
 
@@ -168,6 +172,14 @@ export default function WaterBillForm({
         className="w-full border p-2 rounded"
 
         {...register('dueDate', {
+          required: true,
+        })}
+      />
+
+      <input
+        type="month"
+        className="w-full border p-2 rounded"
+        {...register('billingCycle', {
           required: true,
         })}
       />

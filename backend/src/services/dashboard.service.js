@@ -1,211 +1,291 @@
+
 const prisma = require('../lib/prisma')
 
-// ------------------------------------------------------------
-async function getBillSumsByPeriod(from, to) {
+// Build a date filter only when a period is supplied.
+// Passing null dates means all billing periods.
+function buildDueDateFilter(from, toExclusive) {
+  if (!from || !toExclusive) return {}
 
-  const [rentAlloc, waterAlloc, rentBills, waterBills] =
+  return {
+    dueDate: {
+      gte: from,
+      lt: toExclusive,
+    },
+  }
+}
+
+function calculateBillSummary(bills, allocations, now = new Date()) {
+  const paidMap = new Map()
+
+  for (const allocation of allocations) {
+    const billId =
+      allocation.rentBillId ?? allocation.waterBillId
+
+    if (!billId) continue
+
+    paidMap.set(
+      billId,
+      (paidMap.get(billId) ?? 0) + allocation.amount
+    )
+  }
+
+  let billed = 0
+  let paid = 0
+  let outstanding = 0
+
+  const counts = {
+    fullyPaid: 0,
+    partiallyPaid: 0,
+    unpaid: 0,
+    overdue: 0,
+  }
+
+  for (const bill of bills) {
+    const billPaid = paidMap.get(bill.id) ?? 0
+
+    const billOutstanding = Math.max(
+      bill.amount - billPaid,
+      0
+    )
+
+    billed += bill.amount
+    paid += billPaid
+    outstanding += billOutstanding
+
+    if (billOutstanding <= 0) {
+      counts.fullyPaid++
+    } else if (billPaid > 0) {
+      counts.partiallyPaid++
+    } else if (bill.dueDate < now) {
+      counts.overdue++
+    } else {
+      counts.unpaid++
+    }
+  }
+
+  return {
+    billed,
+    paid,
+    outstanding,
+    ...counts,
+  }
+}
+
+
+// ==========================================
+// Rent summary
+// ==========================================
+
+async function getRentSummary(
+  from,
+  toExclusive,
+  tenantId
+) {
+  const where = {
+    isVoided: false,
+    ...buildDueDateFilter(from, toExclusive),
+  }
+
+  if (tenantId) {
+    where.lease = {
+      tenantId,
+    }
+  }
+
+  const bills = await prisma.rentBill.findMany({
+    where,
+    select: {
+      id: true,
+      amount: true,
+      dueDate: true,
+    },
+  })
+
+  const billIds = bills.map(bill => bill.id)
+
+  if (billIds.length === 0) {
+    return calculateBillSummary([], [])
+  }
+
+  const allocations =
+    await prisma.paymentAllocation.findMany({
+      where: {
+        billType: 'rent',
+        rentBillId: {
+          in: billIds,
+        },
+        isReversed: false,
+      },
+      select: {
+        rentBillId: true,
+        amount: true,
+      },
+    })
+
+  return calculateBillSummary(bills, allocations)
+}
+
+
+// ==========================================
+// Water summary
+// ==========================================
+
+async function getWaterSummary(
+  billingPeriod,
+  tenantId
+) {
+  const where = {
+    isVoided: false,
+  }
+
+  if (billingPeriod) {
+    where.billingCycle = billingPeriod
+  }
+
+  if (tenantId) {
+    where.tenantId = tenantId
+  }
+
+  const bills = await prisma.waterBill.findMany({
+    where,
+    select: {
+      id: true,
+      amount: true,
+      dueDate: true,
+    },
+  })
+
+  const billIds = bills.map(bill => bill.id)
+
+  if (billIds.length === 0) {
+    return calculateBillSummary([], [])
+  }
+
+  const allocations =
+    await prisma.paymentAllocation.findMany({
+      where: {
+        billType: 'water',
+        waterBillId: {
+          in: billIds,
+        },
+        isReversed: false,
+      },
+      select: {
+        waterBillId: true,
+        amount: true,
+      },
+    })
+
+  return calculateBillSummary(bills, allocations)
+}
+
+
+// ==========================================
+// Payments received during selected period
+// ==========================================
+
+async function getPaymentsReceivedByPeriod(
+  from,
+  toExclusive,
+  tenantId
+) {
+  const where = {
+    isReversed: false,
+    paidAt: {
+      gte: from,
+      lt: toExclusive,
+    },
+  }
+
+  if (tenantId) {
+    where.tenantId = tenantId
+  }
+
+  const result = await prisma.payment.aggregate({
+    where,
+    _sum: {
+      amountReceived: true,
+    },
+  })
+
+  return result._sum.amountReceived ?? 0
+}
+
+
+// ==========================================
+// Allocations created during selected period
+// ==========================================
+
+async function getAllocationsCreatedByPeriod(
+  from,
+  toExclusive,
+  tenantId
+) {
+  const rentBillFilter = {
+    isVoided: false,
+  }
+
+  const waterBillFilter = {
+    isVoided: false,
+  }
+
+  if (tenantId) {
+    rentBillFilter.lease = {
+      tenantId,
+    }
+
+    waterBillFilter.tenantId = tenantId
+  }
+
+  const allocationDate = {
+    gte: from,
+    lt: toExclusive,
+  }
+
+  const [rentAllocations, waterAllocations] =
     await Promise.all([
       prisma.paymentAllocation.aggregate({
         where: {
           billType: 'rent',
           isReversed: false,
-          rentBill: {
-            dueDate: { gte: from, lte: to }
-          }
+          createdAt: allocationDate,
+          rentBill: rentBillFilter,
         },
-        _sum: { amount: true }
+        _sum: {
+          amount: true,
+        },
       }),
 
       prisma.paymentAllocation.aggregate({
         where: {
           billType: 'water',
           isReversed: false,
-          waterBill: {
-            dueDate: { gte: from, lte: to }
-          }
+          createdAt: allocationDate,
+          waterBill: waterBillFilter,
         },
-        _sum: { amount: true }
+        _sum: {
+          amount: true,
+        },
       }),
-
-      prisma.rentBill.aggregate({
-        where: {
-          isVoided: false,
-          dueDate: { gte: from, lte: to }
-        },
-        _sum: { amount: true }
-      }),
-
-      prisma.waterBill.aggregate({
-        where: {
-          isVoided: false,
-          dueDate: { gte: from, lte: to }
-        },
-        _sum: { amount: true }
-      })
     ])
 
-  return {
-    rent: rentBills._sum?.amount ?? 0,
-    rentPaid: rentAlloc._sum?.amount ?? 0,
+  const rent =
+    rentAllocations._sum.amount ?? 0
 
-    water: waterBills._sum?.amount ?? 0,
-    waterPaid: waterAlloc._sum?.amount ?? 0,
+  const water =
+    waterAllocations._sum.amount ?? 0
+
+  return {
+    rent,
+    water,
+    total: rent + water,
   }
 }
 
-// ------------------------------------------------------------
-// RENT SUMMARY USING PERSISTED FINANCIALS
-// ------------------------------------------------------------
-async function getRentSummary(from, to) {
-
-  const bills = await prisma.rentBill.findMany({
-    where: {
-      isVoided: false,
-      dueDate: { gte: from, lte: to }
-    },
-    select: {
-      id: true,
-      amount: true,
-      dueDate: true,
-      isVoided: true
-    }
-  })
-
-  const billIds = bills.map(b => b.id)
-
-  const allocations = await prisma.paymentAllocation.findMany({
-    where: {
-      rentBillId: { in: billIds },
-      isReversed: false
-    },
-    select: {
-      amount: true,
-      rentBillId: true
-    }
-  })
-
-  const paidMap = new Map()
-
-  for (const a of allocations) {
-    paidMap.set(
-      a.rentBillId,
-      (paidMap.get(a.rentBillId) || 0) + a.amount
-    )
-  }
-
-  let billed = 0
-  let paid = 0
-  let outstanding = 0
-
-  let fullyPaid = 0
-  let partiallyPaid = 0
-  let unpaid = 0
-  let overdue = 0
-
-  const now = new Date()
-
-  for (const bill of bills) {
-    const p = paidMap.get(bill.id) || 0
-    const o = Math.max(bill.amount - p, 0)
-
-    billed += bill.amount
-    paid += p
-    outstanding += o
-
-    if (p >= bill.amount) fullyPaid++
-    else if (p > 0) partiallyPaid++
-    else if (bill.dueDate < now) overdue++
-    else unpaid++
-  }
-
-  return {
-    billed,
-    paid,
-    outstanding,
-    fullyPaid,
-    partiallyPaid,
-    unpaid,
-    overdue,
-  }
-}
-
-// ------------------------------------------------------------
-// WATER SUMMARY USING PERSISTED FINANCIALS
-// ------------------------------------------------------------
-async function getWaterSummary(from, to) {
-
-  const bills = await prisma.waterBill.findMany({
-    where: {
-      isVoided: false,
-      dueDate: { gte: from, lte: to }
-    },
-    select: {
-      id: true,
-      amount: true,
-      dueDate: true
-    }
-  })
-
-  const billIds = bills.map(b => b.id)
-
-  const allocations = await prisma.paymentAllocation.findMany({
-    where: {
-      waterBillId: { in: billIds },
-      isReversed: false
-    },
-    select: {
-      amount: true,
-      waterBillId: true
-    }
-  })
-
-  const paidMap = new Map()
-
-  for (const a of allocations) {
-    paidMap.set(
-      a.waterBillId,
-      (paidMap.get(a.waterBillId) || 0) + a.amount
-    )
-  }
-
-  let billed = 0
-  let paid = 0
-  let outstanding = 0
-
-  let fullyPaid = 0
-  let partiallyPaid = 0
-  let unpaid = 0
-  let overdue = 0
-
-  const now = new Date()
-
-  for (const bill of bills) {
-    const p = paidMap.get(bill.id) || 0
-    const o = Math.max(bill.amount - p, 0)
-
-    billed += bill.amount
-    paid += p
-    outstanding += o
-
-    if (p >= bill.amount) fullyPaid++
-    else if (p > 0) partiallyPaid++
-    else if (bill.dueDate < now) overdue++
-    else unpaid++
-  }
-
-  return {
-    billed,
-    paid,
-    outstanding,
-    fullyPaid,
-    partiallyPaid,
-    unpaid,
-    overdue,
-  }
-}
 
 module.exports = {
-  getBillSumsByPeriod,
   getRentSummary,
   getWaterSummary,
+  getPaymentsReceivedByPeriod,
+  getAllocationsCreatedByPeriod,
 }

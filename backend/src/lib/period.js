@@ -1,23 +1,39 @@
-function startOfMonth(date) {
-  return new Date(date.getFullYear(), date.getMonth(), 1)
+
+function getCurrentBillingPeriod() {
+  const parts = new Intl.DateTimeFormat('en', {
+    timeZone: 'Africa/Nairobi',
+    year: 'numeric',
+    month: '2-digit',
+  }).formatToParts(new Date())
+
+  const year = parts.find(p => p.type === 'year').value
+  const month = parts.find(p => p.type === 'month').value
+
+  return `${year}-${month}`
 }
 
-function endOfMonth(date) {
-  return new Date(date.getFullYear(), date.getMonth() + 1, 0, 23, 59, 59, 999)
+function resolveBillingPeriod(billingPeriod) {
+  const value = billingPeriod || getCurrentBillingPeriod()
+
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(value)) {
+    throw new Error('INVALID_BILLING_PERIOD')
+  }
+
+  const [year, month] = value.split('-').map(Number)
+
+  return {
+    billingPeriod: value,
+
+    from: new Date(
+      Date.UTC(year, month - 1, 1) - 3 * 60 * 60 * 1000
+    ),
+
+    toExclusive: new Date(
+      Date.UTC(year, month, 1) - 3 * 60 * 60 * 1000
+    ),
+  }
 }
 
-function resolvePeriod(req) {
-  const now = new Date()
-
-  const from = req.query.from
-    ? new Date(String(req.query.from))
-    : startOfMonth(now)
-
-  const to = req.query.to
-    ? new Date(String(req.query.to))
-    : endOfMonth(now)
-
-  return { from, to }
+module.exports = {
+  resolveBillingPeriod,
 }
-
-module.exports = { resolvePeriod }

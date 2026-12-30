@@ -36,6 +36,17 @@ const {
 
 const { financialLimiter } = require('../middleware/rateLimit')
 
+
+const {
+  logAction
+} = require('../services/auditService')
+
+const AUDIT_ACTIONS =
+  require('../utils/auditActions')
+
+const AUDIT_ENTITIES =
+  require('../utils/auditEntities')
+
 // ======================================================
 // CREATE WATER BILLS
 // ======================================================
@@ -587,10 +598,25 @@ router.patch('/:id/void', financialLimiter, authenticate, requirePermission('VOI
           userEmail: req.user.email,
           action: AUDIT_ACTIONS.VOID_WATER_BILL,
           entityType: AUDIT_ENTITIES.WATER_BILL,
-          entityId: waterBill.id,
+          entityId: bill.id,
           ipAddress: req.ip,
           details: {
-            reason: reason
+
+            waterBillId:
+              bill.id,
+
+            unitId:
+              bill.unitId,
+
+            tenantId:
+              bill.tenantId,
+
+            reason:
+              reason.trim(),
+
+            reversedAllocations:
+              allocations.length,
+
           }
         });
       }

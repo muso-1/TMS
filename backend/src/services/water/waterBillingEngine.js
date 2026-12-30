@@ -1,3 +1,4 @@
+
 const {
   PrismaClient,
   Prisma
@@ -5,20 +6,79 @@ const {
 
 const prisma = new PrismaClient()
 
-const { applyAvailableCreditToBill } = require('../payments/applyAvailableCredit')
+const {
+  applyAvailableCreditToBill
+} = require('../payments/applyAvailableCredit')
 
-const {  syncWaterBillFinancials } = require('../syncWaterBillFinancials')
+const {
+  syncWaterBillFinancials
+} = require('../syncWaterBillFinancials')
 
-const { 
+const {
   getWaterRate,
   getActiveLeaseForUnit,
- } = require('../../lib/water')
+} = require('../../lib/water')
+
+// ==================================================
+// BILLING CYCLE UTILITIES
+// ==================================================
+
+function parseBillingCycle(value) {
+
+  if (!value || typeof value !== 'string') {
+    throw new Error('Invalid billing cycle')
+  }
+
+  const cycle = value.trim()
+
+  // Supports YYYY-MM
+  let match = cycle.match(/^(\d{4})-(\d{2})$/)
+
+  if (match) {
+
+    const year = Number(match[1])
+    const month = Number(match[2])
+
+    if (month < 1 || month > 12) {
+      throw new Error(`Invalid billing cycle: ${value}`)
+    }
+
+    return year * 12 + month
+  }
+
+  // Supports Sep-2026, October-2026, etc.
+  match = cycle.match(/^([a-zA-Z]+)-(\d{4})$/)
+
+  if (match) {
+
+    const months = [
+      'jan', 'feb', 'mar', 'apr',
+      'may', 'jun', 'jul', 'aug',
+      'sep', 'oct', 'nov', 'dec'
+    ]
+
+    const monthIndex =
+      months.indexOf(
+        match[1].substring(0, 3).toLowerCase()
+      )
+
+    if (monthIndex === -1) {
+      throw new Error(`Invalid billing cycle: ${value}`)
+    }
+
+    return Number(match[2]) * 12 + monthIndex + 1
+  }
+
+  throw new Error(`Unsupported billing cycle: ${value}`)
+}
+
 
 const waterBillingEngine = {
 
   // ==================================================
   // CREATE MANY BILLS
   // ==================================================
+
   async createMany(bills, tx) {
 
     if (!tx) {
@@ -32,20 +92,19 @@ const waterBillingEngine = {
     for (const bill of bills) {
 
       const result =
-        await this.createOne(
-          bill,
-          tx
-        )
+        await this.createOne(bill, tx)
 
       results.push(result)
     }
 
     return results
   },
-  
+
+
   // ==================================================
-  // CREATE ONE BILL
+  // CREATE OR REPLACE ONE BILL
   // ==================================================
+
   async createOne(input, tx = prisma) {
 
     const {
@@ -57,33 +116,37 @@ const waterBillingEngine = {
     } = input
 
     if (!unitId) {
-      throw new Error(
-        'unitId is required'
-      )
+      throw new Error('unitId is required')
     }
 
-    if (currentReading == null) {
-      throw new Error(
-        'currentReading is required'
-      )
+    if (
+      currentReading == null ||
+      !Number.isFinite(Number(currentReading)) ||
+      Number(currentReading) < 0
+    ) {
+      throw new Error('Valid currentReading is required')
     }
 
-    if (!dueDate) {
-      throw new Error(
-        'dueDate is required'
-      )
+    if (!dueDate || isNaN(new Date(dueDate).getTime())) {
+      throw new Error('Valid dueDate is required')
     }
 
-    // ----------------------------------------------
-    // IDEMPOTENCY KEY
-    // ----------------------------------------------
-    const cycleKey =
-      billingCycle ??
-      this._getPreviousBillingPeriod(readingDate)
+    if (!billingCycle) {
+      throw new Error('Billing cycle is required')
+    }
 
-    // ----------------------------------------------
-    // CHECK EXISTING BILL
-    // ----------------------------------------------
+    const cycleKey = billingCycle.trim()
+
+    const cycleNumber =
+      parseBillingCycle(cycleKey)
+
+    const reading =
+      Number(currentReading)
+
+    // ==============================================
+    // 1. CHECK EXISTING BILL
+    // ==============================================
+
     const existing =
       await tx.waterBill.findUnique({
         where: {
@@ -92,22 +155,87 @@ const waterBillingEngine = {
             billingCycle: cycleKey
           }
         },
+
         include: {
           tenant: true,
           unit: true
         }
       })
 
-    if (existing) {
+    // Active bill means this cycle has already
+    // been billed. Do not create another one.
+
+    if (existing && !existing.isVoided) {
+
       return {
         bill: existing,
-        created: false
+        created: false,
+        replaced: false
       }
     }
 
-    // ----------------------------------------------
-    // ACTIVE LEASE
-    // ----------------------------------------------
+    // ==============================================
+    // 2. VALIDATE REPLACEMENT
+    // ==============================================
+
+    let previousBillSnapshot = null
+
+    if (existing && existing.isVoided) {
+
+      // Preserve original information for audit.
+
+      previousBillSnapshot = {
+
+        billId: existing.id,
+
+        tenantId: existing.tenantId,
+
+        previousReading:
+          existing.previousReading,
+
+        currentReading:
+          existing.currentReading,
+
+        unitsUsed:
+          existing.unitsUsed,
+
+        ratePerUnit:
+          existing.ratePerUnit,
+
+        amount:
+          existing.amount,
+
+        voidedAt:
+          existing.voidedAt,
+
+        voidReason:
+          existing.voidReason,
+
+      }
+
+      // A voided bill must not have active allocations.
+
+      const activeAllocations =
+        await tx.paymentAllocation.count({
+          where: {
+            waterBillId: existing.id,
+            billType: 'water',
+            isReversed: false
+          }
+        })
+
+      if (activeAllocations > 0) {
+
+        throw new Error(
+          'Cannot replace voided water bill: active payment allocations still exist.'
+        )
+      }
+    }
+
+    // ==============================================
+    // 3. GET ACTIVE LEASE
+    // ==============================================
+
     const lease =
       await getActiveLeaseForUnit(
         unitId,
@@ -115,72 +243,196 @@ const waterBillingEngine = {
       )
 
     if (!lease) {
+
       throw new Error(
         `No active lease found for unit ${unitId}`
       )
     }
 
-    // ----------------------------------------------
-    // PREVIOUS READING
-    // ----------------------------------------------
+    // ==============================================
+    // 4. GET PREVIOUS VALID READING
+    // ==============================================
+
     const previousReading =
       await this._getPreviousReading(
         unitId,
-        cycleKey,
+        cycleNumber,
         tx
       )
 
     const unitsUsed =
-      currentReading -
-      previousReading
+      reading - previousReading
 
     if (unitsUsed < 0) {
+
       throw new Error(
-        `Current reading (${currentReading}) cannot be less than previous reading (${previousReading})`
+        `Current reading (${reading}) cannot be less than previous reading (${previousReading})`
       )
     }
 
-    // ----------------------------------------------
-    // BILL CALCULATION
-    // ----------------------------------------------
-    const ratePerUnit = await getWaterRate(tx)
+    // ==============================================
+    // 5. CALCULATE BILL
+    // ==============================================
+
+    const ratePerUnit =
+      await getWaterRate(tx)
 
     const amount =
-      unitsUsed *
-      ratePerUnit
+      unitsUsed * ratePerUnit
 
-    let bill
+    // ==============================================
+    // 6. CREATE OR RESTORE METER READING
+    // ==============================================
 
-    try {
+    let meterReading
 
-      // --------------------------------------------
-      // CREATE OR REUSE METER READING
-      // --------------------------------------------
-      const meterReading =
-        await tx.waterMeterReading.upsert({
+    if (existing?.meterReadingId) {
+
+      // Reuse the meter reading associated
+      // with the voided bill.
+
+      meterReading =
+        await tx.waterMeterReading.update({
+          where: {
+            id: existing.meterReadingId
+          },
+
+          data: {
+
+            reading,
+
+            readingDate,
+
+            isVoided: false,
+
+            voidedAt: null,
+
+            voidReason: null,
+
+          }
+        })
+
+    } else {
+
+      // Check whether a reading already exists
+      // for this unit and billing cycle.
+
+      const existingReading =
+        await tx.waterMeterReading.findUnique({
           where: {
             unitId_billingCycle: {
               unitId,
               billingCycle: cycleKey
             }
-          },
-
-          update: {},
-
-          create: {
-            unitId,
-            billingCycle: cycleKey,
-            reading: currentReading,
-            readingDate
           }
         })
 
-      // --------------------------------------------
-      // CREATE BILL
-      // --------------------------------------------
+      if (existingReading) {
+
+        const linkedActiveBill =
+          await tx.waterBill.findFirst({
+            where: {
+              meterReadingId: existingReading.id,
+              isVoided: false
+            }
+          })
+
+        if (linkedActiveBill) {
+
+          throw new Error(
+            'Meter reading is already associated with another active water bill.'
+          )
+        }
+
+        meterReading =
+          await tx.waterMeterReading.update({
+            where: {
+              id: existingReading.id
+            },
+
+            data: {
+              reading,
+              readingDate,
+              isVoided: false,
+              voidedAt: null,
+              voidReason: null
+            }
+          })
+
+      } else {
+
+        meterReading =
+          await tx.waterMeterReading.create({
+            data: {
+              unitId,
+              billingCycle: cycleKey,
+              reading,
+              readingDate
+            }
+          })
+      }
+    }
+
+    // ==============================================
+    // 7. CREATE OR REACTIVATE BILL
+    // ==============================================
+
+    let bill
+    let replaced = false
+
+    if (existing && existing.isVoided) {
+
+      // Restore the original bill record.
+      // Do not create another record because
+      // unitId + billingCycle is unique.
+
+      bill =
+        await tx.waterBill.update({
+          where: {
+            id: existing.id
+          },
+
+          data: {
+
+            tenantId:
+              lease.tenantId,
+
+            meterReadingId:
+              meterReading.id,
+
+            previousReading,
+
+            currentReading:
+              reading,
+
+            unitsUsed,
+
+            ratePerUnit,
+
+            amount,
+
+            dueDate:
+              new Date(dueDate),
+
+            isVoided: false,
+
+            voidedAt: null,
+
+            voidReason: null,
+
+          }
+        })
+
+      replaced = true
+
+    } else {
+
+      // First-time bill creation.
+
       bill =
         await tx.waterBill.create({
           data: {
+
             tenantId:
               lease.tenantId,
 
@@ -193,7 +445,10 @@ const waterBillingEngine = {
               cycleKey,
 
             previousReading,
-            currentReading,
+
+            currentReading:
+              reading,
+
             unitsUsed,
 
             ratePerUnit,
@@ -205,69 +460,52 @@ const waterBillingEngine = {
 
             dueDate:
               new Date(dueDate)
+
           }
         })
-
-    } catch (error) {
-
-      if (
-        error instanceof
-          Prisma.PrismaClientKnownRequestError &&
-        error.code === 'P2002'
-      ) {
-
-        const existingBill =
-          await tx.waterBill.findUnique({
-            where: {
-              unitId_billingCycle: {
-                unitId,
-                billingCycle: cycleKey
-              }
-            },
-
-            include: {
-              tenant: true,
-              unit: true
-            }
-          })
-
-        return {
-          bill: existingBill,
-          created: false
-        }
-      }
-
-        throw error
     }
 
-    // ----------------------------------------------
-    // APPLY AVAILABLE CREDIT
-    // ----------------------------------------------
+    // ==============================================
+    // 8. APPLY AVAILABLE TENANT CREDIT
+    // ==============================================
+
     await applyAvailableCreditToBill({
+
       tx,
+
       tenantId:
         lease.tenantId,
-      billType: 'water',
-      billId: bill.id,
-      billAmount: amount
+
+      billType:
+        'water',
+
+      billId:
+        bill.id,
+
+      billAmount:
+        amount
+
     })
 
-    // ----------------------------------------------
-    // SYNC SNAPSHOTS
-    // ----------------------------------------------
+    // ==============================================
+    // 9. RESYNC BILL FINANCIAL SNAPSHOTS
+    // ==============================================
+
     await syncWaterBillFinancials(
       tx,
       bill.id
     )
 
-    // ----------------------------------------------
-    // RETURN FRESH BILL
-    // ----------------------------------------------
+    // ==============================================
+    // 10. RETURN FRESH BILL
+    // ==============================================
+
     const freshBill =
       await tx.waterBill.findUnique({
         where: {
           id: bill.id
         },
+
         include: {
           tenant: true,
           unit: true
@@ -275,52 +513,66 @@ const waterBillingEngine = {
       })
 
     return {
+
       bill: freshBill,
-      created: true
+
+      created: true,
+
+      replaced,
+
+      previousBillSnapshot
+
     }
   },
 
+
   // ==================================================
-  // GET PREVIOUS READING
+  // GET PREVIOUS VALID READING
   // ==================================================
+
   async _getPreviousReading(
     unitId,
-    billingCycle,
+    currentCycleNumber,
     tx
   ) {
 
-    const lastReading =
-      await tx.waterMeterReading.findFirst({
+    // Avoid lexicographical sorting of values
+    // such as Sep-2026 and Oct-2026.
+
+    const readings =
+      await tx.waterMeterReading.findMany({
+
         where: {
           unitId,
-          isVoided: false,
-          billingCycle: {
-            lt: billingCycle
-          }
+          isVoided: false
         },
 
-        orderBy: {
-          billingCycle: 'desc'
+        select: {
+          reading: true,
+          billingCycle: true
         }
+
       })
 
-    return lastReading?.reading ?? 0
-  },
+    const previousReadings =
+      readings
+        .map(item => ({
+          ...item,
+          cycleNumber:
+            parseBillingCycle(item.billingCycle)
+        }))
+        .filter(
+          item =>
+            item.cycleNumber < currentCycleNumber
+        )
+        .sort(
+          (a, b) =>
+            b.cycleNumber - a.cycleNumber
+        )
 
-  // ==================================================
-  // BILLING CYCLE
-  // ==================================================
-  _getPreviousBillingPeriod(date) {
+    return previousReadings[0]?.reading ?? 0
+  }
 
-    const d = new Date(date)
-
-    d.setMonth(d.getMonth() - 1)
-
-    return `${d.getFullYear()}-${String(
-      d.getMonth() + 1
-    ).padStart(2, '0')}`
-  }  
 }
 
-module.exports =
-  waterBillingEngine
+module.exports = waterBillingEngine
