@@ -13,6 +13,7 @@ import {
 
 import { listUnits } from '../../api/units'
 
+
 // =====================================================
 // BILLING ROW
 // =====================================================
@@ -32,7 +33,7 @@ function BillingRow({
     ],
 
     queryFn: () =>
-      LatestUnitReading(row.unitId),
+      LatestUnitReading(Number(row.unitId)),
 
     enabled: !!row.unitId,
   })
@@ -58,7 +59,6 @@ function BillingRow({
 
         <select
           value={row.unitId}
-
           onChange={(e) =>
             updateRow(
               index,
@@ -66,7 +66,6 @@ function BillingRow({
               e.target.value
             )
           }
-
           className="border p-2 w-full rounded"
         >
           <option value="">
@@ -93,6 +92,7 @@ function BillingRow({
 
       </td>
 
+
       {/* PREVIOUS READING */}
       <td className="p-2">
 
@@ -110,6 +110,7 @@ function BillingRow({
 
       </td>
 
+
       {/* CURRENT READING */}
       <td className="p-2">
 
@@ -117,9 +118,7 @@ function BillingRow({
           type="number"
           min={previousReading}
           step="any"
-
           value={row.currentReading}
-
           onChange={(e) =>
             updateRow(
               index,
@@ -127,9 +126,7 @@ function BillingRow({
               e.target.value
             )
           }
-
           placeholder="Current reading"
-
           className="border p-2 w-full rounded"
         />
 
@@ -140,6 +137,7 @@ function BillingRow({
         )}
 
       </td>
+
 
       {/* ACTIONS */}
       <td className="p-2">
@@ -157,6 +155,7 @@ function BillingRow({
     </tr>
   )
 }
+
 
 
 // =====================================================
@@ -180,6 +179,38 @@ export default function WaterBulkBillingForm({
 
   const [loading, setLoading] = useState(false)
 
+
+  // =====================================================
+  // GENERATE BILLING CYCLES
+  // =====================================================
+
+  const billingCycles = Array.from(
+    { length: 12 },
+    (_, index) => {
+
+      const date = new Date()
+
+      date.setDate(1)
+      date.setMonth(date.getMonth() - index)
+
+      const value = [
+        date.getFullYear(),
+        String(date.getMonth() + 1).padStart(2, '0'),
+      ].join('-')
+
+      const label = date.toLocaleString('en-US', {
+        month: 'long',
+        year: 'numeric',
+      })
+
+      return {
+        value,
+        label,
+      }
+    }
+  )
+
+
   // =====================================================
   // FETCH UNITS
   // =====================================================
@@ -192,6 +223,7 @@ export default function WaterBulkBillingForm({
     queryFn: listUnits,
   })
 
+
   // =====================================================
   // FETCH WATER RATE
   // =====================================================
@@ -202,6 +234,7 @@ export default function WaterBulkBillingForm({
   })
 
   const rate = rateData?.rate ?? 350
+
 
   // =====================================================
   // GRID HANDLERS
@@ -218,6 +251,7 @@ export default function WaterBulkBillingForm({
     )
   }
 
+
   const addRow = () => {
 
     setRows((prev) => [
@@ -229,12 +263,14 @@ export default function WaterBulkBillingForm({
     ])
   }
 
+
   const removeRow = (index) => {
 
     setRows((prev) =>
       prev.filter((_, i) => i !== index)
     )
   }
+
 
   // =====================================================
   // VALIDATION
@@ -256,8 +292,8 @@ export default function WaterBulkBillingForm({
 
     // Reject duplicate units
     if (
-      new Set(selectedUnits).size !==
-      selectedUnits.length
+      selectedUnits.some((id) => !id) ||
+      new Set(selectedUnits).size !== selectedUnits.length
     ) {
       return false
     }
@@ -265,18 +301,17 @@ export default function WaterBulkBillingForm({
     return rows.every((r) => {
 
       if (
-        !r.unitId ||
-        r.currentReading === ''
+        r.currentReading === '' ||
+        !Number.isFinite(Number(r.currentReading)) ||
+        Number(r.currentReading) < 0
       ) {
         return false
       }
 
-      return (
-        Number.isFinite(Number(r.currentReading)) &&
-        Number(r.currentReading) >= 0
-      )
+      return true
     })
   }
+
 
   // =====================================================
   // SUBMIT
@@ -293,7 +328,9 @@ export default function WaterBulkBillingForm({
 
       setLoading(true)
 
+
       // Verify latest readings before submission
+
       const readingChecks = await Promise.all(
         rows.map((row) =>
           LatestUnitReading(
@@ -301,6 +338,7 @@ export default function WaterBulkBillingForm({
           )
         )
       )
+
 
       for (let i = 0; i < rows.length; i++) {
 
@@ -316,13 +354,16 @@ export default function WaterBulkBillingForm({
           throw new Error(
             `Current reading for unit ${
               rows[i].unitId
-            } cannot be lower than its previous reading (${previousReading}).`
+            } cannot be lower than previous reading (${previousReading}).`
           )
         }
       }
 
+
       // Prepare bulk payload
+
       const payload = rows.map((r) => ({
+
         unitId: Number(r.unitId),
 
         currentReading: Number(
@@ -334,7 +375,9 @@ export default function WaterBulkBillingForm({
         ).toISOString(),
 
         billingCycle,
+
       }))
+
 
       await createWaterBills(payload)
 
@@ -358,6 +401,8 @@ export default function WaterBulkBillingForm({
     }
   }
 
+
+
   // =====================================================
   // UI
   // =====================================================
@@ -365,6 +410,7 @@ export default function WaterBulkBillingForm({
   return (
 
     <div className="space-y-4">
+
 
       {/* HEADER */}
 
@@ -384,7 +430,8 @@ export default function WaterBulkBillingForm({
 
       </div>
 
-      {/* BILLING PERIOD */}
+
+      {/* BILLING CYCLE */}
 
       <div>
 
@@ -392,20 +439,37 @@ export default function WaterBulkBillingForm({
           Billing Cycle
         </label>
 
-        <input
-          type="month"
+        <select
           value={billingCycle}
           onChange={(e) =>
             setBillingCycle(e.target.value)
           }
           className="w-full border p-2 rounded"
-        />
+        >
+
+          <option value="" disabled>
+            Select billing cycle
+          </option>
+
+          {billingCycles.map((cycle) => (
+
+            <option
+              key={cycle.value}
+              value={cycle.value}
+            >
+              {cycle.label}
+            </option>
+
+          ))}
+
+        </select>
 
         <p className="text-xs text-gray-500 mt-1">
           Month whose water consumption is being billed.
         </p>
 
       </div>
+
 
       {/* DUE DATE */}
 
@@ -426,6 +490,7 @@ export default function WaterBulkBillingForm({
 
       </div>
 
+
       {/* WATER RATE */}
 
       <div className="bg-gray-100 p-3 rounded flex justify-between items-center">
@@ -440,6 +505,7 @@ export default function WaterBulkBillingForm({
 
       </div>
 
+
       {/* GRID TABLE */}
 
       <div className="border rounded overflow-x-auto">
@@ -449,6 +515,7 @@ export default function WaterBulkBillingForm({
           <thead className="bg-gray-100">
 
             <tr>
+
               <th className="p-2 text-left">
                 Unit
               </th>
@@ -464,6 +531,7 @@ export default function WaterBulkBillingForm({
               <th className="p-2 text-left">
                 Actions
               </th>
+
             </tr>
 
           </thead>
@@ -487,6 +555,7 @@ export default function WaterBulkBillingForm({
 
         </table>
 
+
         {unitsLoading && (
           <p className="p-3 text-sm text-gray-500">
             Loading units...
@@ -494,6 +563,7 @@ export default function WaterBulkBillingForm({
         )}
 
       </div>
+
 
       {/* FOOTER */}
 

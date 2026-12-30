@@ -76,6 +76,23 @@ export default function WaterBillForm({
         ),
     })
 
+    const billingCycles = Array.from({ length: 12 }, (_, index) => {
+      const date = new Date();
+      date.setDate(1);
+      date.setMonth(date.getMonth() - index);
+
+      const value = `${date.getFullYear()}-${String(
+        date.getMonth() + 1
+      ).padStart(2, '0')}`;
+
+      const label = date.toLocaleString('en-US', {
+        month: 'long',
+        year: 'numeric',
+      });
+
+      return { value, label };
+    });
+
   return (
     <form
       onSubmit={handleSubmit((d) =>
@@ -89,7 +106,7 @@ export default function WaterBillForm({
           dueDate: new Date(
             `${d.dueDate}T00:00:00.000Z`
           ).toISOString(),
-          
+
           billingCycle: d.billingCycle,
         })
       )}
@@ -168,21 +185,31 @@ export default function WaterBillForm({
       {/* Due Date */}
       <input
         type="date"
-
+        placeholder="Select due date"
         className="w-full border p-2 rounded"
-
         {...register('dueDate', {
           required: true,
         })}
       />
 
-      <input
-        type="month"
+      {/* Billing Cycle */}
+      <select
         className="w-full border p-2 rounded"
+        defaultValue=""
         {...register('billingCycle', {
           required: true,
         })}
-      />
+      >
+        <option value="" disabled>
+          Select billing cycle
+        </option>
+
+        {billingCycles.map((cycle) => (
+          <option key={cycle.value} value={cycle.value}>
+            {cycle.label}
+          </option>
+        ))}
+      </select>
 
       <button
         disabled={isLoading}
