@@ -103,7 +103,7 @@ export default function Leases() {
           className="border rounded px-3 py-2 w-1/2"
         />
         <button
-          className="bg-blue-600 text-black px-4 py-2 rounded"
+          className="bg-blue-300 text-black px-4 py-2 rounded"
           onClick={() => setCreating(true)}
         >
           Create New Lease

@@ -83,8 +83,7 @@ export default function Dashboard() {
 
   const [open, setOpen] = useState({
     tenant: false,
-    unit: false,
-    water: false,
+    unit: false
   })
 
   const [billingPeriod, setBillingPeriod] = useState(
@@ -307,6 +306,33 @@ export default function Dashboard() {
               </option>
             ))}
           </select>
+
+        </div>
+
+        <div className="flex gap-3">
+          <button
+            className="bg-gray-200 text-black px-4 py-2 rounded"
+            onClick={() =>
+              setOpen((o) => ({
+                ...o,
+                tenant: true,
+              }))
+            }
+          >
+            Add tenant
+          </button>
+
+          <button
+            className="bg-gray-200 text-black px-4 py-2 rounded"
+            onClick={() =>
+              setOpen((o) => ({
+                ...o,
+                unit: true,
+              }))
+            }
+          >
+            Add unit
+          </button>
         </div>
 
       </div>
@@ -605,27 +631,6 @@ export default function Dashboard() {
             setOpen((o) => ({
               ...o,
               unit: false,
-            }))
-          }
-        />
-      </Modal>
-
-
-      <Modal
-        title="Create Water Bill"
-        open={open.water}
-        onClose={() =>
-          setOpen((o) => ({
-            ...o,
-            water: false,
-          }))
-        }
-      >
-        <WaterBillForm
-          onClose={() =>
-            setOpen((o) => ({
-              ...o,
-              water: false,
             }))
           }
         />

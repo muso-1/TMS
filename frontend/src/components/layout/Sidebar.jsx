@@ -1,3 +1,6 @@
+
+import { useEffect } from 'react'
+
 import {
   NavLink,
 } from 'react-router-dom'
@@ -14,195 +17,183 @@ const active =
   'bg-gray-200 font-semibold'
 
 
-export default function Sidebar() {
+export default function Sidebar({ isOpen, onClose }) {
 
   const {
     user: currentUser,
   } = useAuth()
 
-
   const isAdmin =
     currentUser?.role === 'admin'
 
 
+  // Close sidebar with Escape key
+  useEffect(() => {
+
+    function handleEscape(event) {
+
+      if (event.key === 'Escape') {
+        onClose()
+      }
+
+    }
+
+    if (isOpen) {
+      window.addEventListener('keydown', handleEscape)
+    }
+
+    return () => {
+      window.removeEventListener('keydown', handleEscape)
+    }
+
+  }, [isOpen, onClose])
+
+
   return (
 
-    <aside className="w-64 bg-white border-r">
+    <>
 
-      {/* Logo / Application name */}
+      {/* Backdrop */}
+      {isOpen && (
 
-      <div className="p-4 text-xl font-bold">
-        TMS
-      </div>
+        <div
+          className="fixed inset-0 bg-black/40 z-40"
+          onClick={onClose}
+          aria-hidden="true"
+        />
+
+      )}
 
 
-      <nav className="p-2 space-y-1">
+      {/* Navigation sidebar */}
+      <aside
+        id="app-sidebar"
+        aria-label="Main navigation"
+        aria-hidden={!isOpen}
+        inert={!isOpen}
+        className={`
+          fixed inset-y-0 left-0 z-50
+          w-64 max-w-[85vw]
+          bg-white border-r shadow-xl
+          overflow-y-auto
+          transform transition-transform duration-300 ease-in-out
+          ${isOpen ? 'translate-x-0' : '-translate-x-full'}
+        `}
+      >
 
-        {/* =========================================
-            LANDLORD
-            ========================================= */}
+        {/* Logo */}
+        <div className="p-4 text-xl font-bold flex justify-between items-center">
 
-        <div className="px-4 text-xs uppercase text-gray-500">
-          Landlord
+          Menu
+
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close navigation menu"
+            className="p-2 rounded hover:bg-gray-100"
+          >
+            ✕
+          </button>
+
         </div>
 
 
-        <NavLink
-          className={({ isActive }) =>
-            `${base} ${isActive ? active : ''}`
-          }
-          to="/landlord/dashboard"
-        >
-          Dashboard
-        </NavLink>
+        <nav className="p-2 space-y-1">
+
+          <div className="px-4 text-xs uppercase text-gray-500">
+            Landlord
+          </div>
 
 
-        <NavLink
-          className={({ isActive }) =>
-            `${base} ${isActive ? active : ''}`
-          }
-          to="/landlord/tenants"
-        >
-          Tenants
-        </NavLink>
+          <NavLink to="/landlord/dashboard" className={({ isActive }) => `${base} ${isActive ? active : ''}`} onClick={onClose}>
+            Dashboard
+          </NavLink>
 
 
-        <NavLink
-          className={({ isActive }) =>
-            `${base} ${isActive ? active : ''}`
-          }
-          to="/landlord/leases"
-        >
-          Leases
-        </NavLink>
+          <NavLink to="/landlord/tenants" className={({ isActive }) => `${base} ${isActive ? active : ''}`} onClick={onClose}>
+            Tenants
+          </NavLink>
 
 
-        <NavLink
-          className={({ isActive }) =>
-            `${base} ${isActive ? active : ''}`
-          }
-          to="/landlord/water-bills"
-        >
-          Water Bills
-        </NavLink>
+          <NavLink to="/landlord/leases" className={({ isActive }) => `${base} ${isActive ? active : ''}`} onClick={onClose}>
+            Leases
+          </NavLink>
 
 
-        <NavLink
-          className={({ isActive }) =>
-            `${base} ${isActive ? active : ''}`
-          }
-          to="/landlord/rent"
-        >
-          Rent
-        </NavLink>
+          <NavLink to="/landlord/rent" className={({ isActive }) => `${base} ${isActive ? active : ''}`} onClick={onClose}>
+            Rent Bills
+          </NavLink>
 
 
-        <NavLink
-          className={({ isActive }) =>
-            `${base} ${isActive ? active : ''}`
-          }
-          to="/landlord/maintenance"
-        >
-          Maintenance
-        </NavLink>
+          <NavLink to="/landlord/water-bills" className={({ isActive }) => `${base} ${isActive ? active : ''}`} onClick={onClose}>
+            Water Bills
+          </NavLink>
 
 
-        <NavLink
-          className={({ isActive }) =>
-            `${base} ${isActive ? active : ''}`
-          }
-          to="/landlord/payments"
-        >
-          Payments
-        </NavLink>
+          <NavLink to="/landlord/maintenance" className={({ isActive }) => `${base} ${isActive ? active : ''}`} onClick={onClose}>
+            Maintenance
+          </NavLink>
 
 
-        <NavLink
-          className={({ isActive }) =>
-            `${base} ${isActive ? active : ''}`
-          }
-          to="/landlord/reports"
-        >
-          Reports
-        </NavLink>
+          <NavLink to="/landlord/payments" className={({ isActive }) => `${base} ${isActive ? active : ''}`} onClick={onClose}>
+            Payments
+          </NavLink>
 
 
-        <NavLink
-          className={({ isActive }) =>
-            `${base} ${isActive ? active : ''}`
-          }
-          to="/landlord/caretakers"
-        >
-          Caretakers
-        </NavLink>
+          <NavLink to="/landlord/reports" className={({ isActive }) => `${base} ${isActive ? active : ''}`} onClick={onClose}>
+            Reports
+          </NavLink>
 
 
-        {/* =========================================
-            ADMIN
-            ========================================= */}
-
-        {isAdmin && (
-
-          <>
-            <div className="px-4 pt-4 text-xs uppercase text-gray-500">
-              Administration
-            </div>
+          <NavLink to="/landlord/caretakers" className={({ isActive }) => `${base} ${isActive ? active : ''}`} onClick={onClose}>
+            Caretakers
+          </NavLink>
 
 
-            <NavLink
-              className={({ isActive }) =>
-                `${base} ${isActive ? active : ''}`
-              }
-              to="/admin/users"
-            >
-              Users
-            </NavLink>
+          {/* Administration */}
+          {isAdmin && (
 
-            <NavLink
-              className={({ isActive }) =>
-                `${base} ${isActive ? active : ''}`
-              }
-              to="/admin/audit"
-            >
-              Audit Viewer
-            </NavLink>
-
-            <NavLink
-              className={({ isActive }) =>
-                `${base} ${isActive ? active : ''}`
-              }
-              to="/admin/config"
-            >
-              Settings
-            </NavLink>
-          </>
-
-        )}
+            <>
+              <div className="px-4 pt-4 text-xs uppercase text-gray-500">
+                Administration
+              </div>
 
 
-        {/* =========================================
-            ACCOUNT
-            Available to every authenticated user
-            ========================================= */}
-
-        <div className="px-4 pt-4 text-xs uppercase text-gray-500">
-          Account
-        </div>
+              <NavLink to="/admin/users" className={({ isActive }) => `${base} ${isActive ? active : ''}`} onClick={onClose}>
+                Users
+              </NavLink>
 
 
-        <NavLink
-          className={({ isActive }) =>
-            `${base} ${isActive ? active : ''}`
-          }
-          to="/change-password"
-        >
-          Change Password
-        </NavLink>
+              <NavLink to="/admin/audit" className={({ isActive }) => `${base} ${isActive ? active : ''}`} onClick={onClose}>
+                Logs
+              </NavLink>
 
-      </nav>
 
-    </aside>
+              <NavLink to="/admin/config" className={({ isActive }) => `${base} ${isActive ? active : ''}`} onClick={onClose}>
+                Settings
+              </NavLink>
+
+            </>
+
+          )}
+
+
+          {/* Account */}
+          <div className="px-4 pt-4 text-xs uppercase text-gray-500">
+            Account
+          </div>
+
+
+          <NavLink to="/change-password" className={({ isActive }) => `${base} ${isActive ? active : ''}`} onClick={onClose}>
+            Change Password
+          </NavLink>
+
+        </nav>
+
+      </aside>
+
+    </>
 
   )
-}
 
+}

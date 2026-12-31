@@ -242,7 +242,7 @@ export default function Rent() {
         <button
           onClick={handleSendBulkReminders}
           disabled={loadingReminder}
-          className="bg-blue-600 text-black px-3 py-2 rounded"
+          className="bg-blue-300 text-black px-3 py-2 rounded"
         >
           {loadingReminder ? 'Sending...' : 'Send All Reminders'}
         </button>

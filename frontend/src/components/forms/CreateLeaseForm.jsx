@@ -36,7 +36,9 @@ export default function CreateLeaseForm({ tenants, units, onClose }) {
     mutation.mutate({
       tenantId: Number(form.tenantId),
       unitId: Number(form.unitId),
-      startDate: form.startDate,
+      startDate: new Date(
+            `${form.startDate}T00:00:00.000Z`
+          ).toISOString(),
       endDate: form.endDate || null,
       monthlyRent: Number(form.monthlyRent)
     })

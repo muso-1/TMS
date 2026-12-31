@@ -335,7 +335,7 @@ export default function WaterBills() {
           {/* BULK BILL */}
           <button
             onClick={() => setBulkOpen(true)}
-            className="bg-green-600 text-black px-4 py-2 rounded"
+            className="bg-green-300 text-black px-4 py-2 rounded"
           >
             Bulk Generate Bills
           </button>
@@ -346,7 +346,7 @@ export default function WaterBills() {
         <button
           onClick={handleSendBulkReminders}
           disabled={loadingReminder}
-          className="bg-blue-600 text-black px-4 py-2 rounded"
+          className="bg-blue-300 text-black px-4 py-2 rounded"
         >
           {loadingReminder ? 'Sending...' : 'Send All Reminders'}
         </button>
