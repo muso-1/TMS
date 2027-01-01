@@ -1,18 +1,27 @@
 
 const prisma = require('../lib/prisma')
 
-// Build a date filter only when a period is supplied.
-// Passing null dates means all billing periods.
-function buildDueDateFilter(from, toExclusive) {
+// ==========================================
+// Date filters
+// ==========================================
+
+// Filter bills by their creation date.
+// Used for monthly billing activity.
+function buildCreatedAtFilter(from, toExclusive) {
   if (!from || !toExclusive) return {}
 
   return {
-    dueDate: {
+    createdAt: {
       gte: from,
       lt: toExclusive,
     },
   }
 }
+
+
+// ==========================================
+// Calculate bill summary
+// ==========================================
 
 function calculateBillSummary(bills, allocations, now = new Date()) {
   const paidMap = new Map()
@@ -83,7 +92,7 @@ async function getRentSummary(
 ) {
   const where = {
     isVoided: false,
-    ...buildDueDateFilter(from, toExclusive),
+    ...buildCreatedAtFilter(from, toExclusive),
   }
 
   if (tenantId) {
@@ -131,15 +140,13 @@ async function getRentSummary(
 // ==========================================
 
 async function getWaterSummary(
-  billingPeriod,
+  from,
+  toExclusive,
   tenantId
 ) {
   const where = {
     isVoided: false,
-  }
-
-  if (billingPeriod) {
-    where.billingCycle = billingPeriod
+    ...buildCreatedAtFilter(from, toExclusive),
   }
 
   if (tenantId) {

@@ -214,7 +214,7 @@ export default function WaterBillForm({
       <button
         disabled={isLoading}
 
-        className="bg-black text-black px-4 py-2 rounded"
+        className="bg-black text-white px-4 py-2 rounded"
       >
         {isLoading
           ? 'Saving…'

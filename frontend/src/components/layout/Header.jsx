@@ -50,19 +50,6 @@ export default function Header({ onMenuClick }) {
       {/* Right side */}
       <div className="flex items-center gap-3 md:gap-4">
 
-        <div className="text-sm text-right">
-
-          <div className="font-medium">
-            {user?.email}
-          </div>
-
-          <div className="text-gray-500 capitalize">
-            {user?.role}
-          </div>
-
-        </div>
-
-
         <button
           type="button"
           onClick={logout}

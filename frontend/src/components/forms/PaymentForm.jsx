@@ -1,3 +1,4 @@
+
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createPayment, updatePayment } from '../../api/payments'
@@ -13,11 +14,13 @@ export default function PaymentForm({
 
   const [tenantId, setTenantId] = useState(payment?.tenantId || '')
   const [amount, setAmount] = useState(payment?.amount || '')
+
   const [paidAt, setPaidAt] = useState(
     payment?.paidAt
       ? payment.paidAt.slice(0, 10)
       : new Date().toISOString().slice(0, 10)
   )
+
   const [method, setMethod] = useState(payment?.method || '')
   const [reference, setReference] = useState(payment?.reference || '')
   const [note, setNote] = useState(payment?.note || '')
@@ -51,27 +54,35 @@ export default function PaymentForm({
     }
   })
 
+  // =====================================================
+  // HANDLE SUBMIT
+  // =====================================================
+
   const handleSubmit = (e) => {
     e.preventDefault()
 
-    if (isEditing) {
-      mutation.mutate({
-        paidAt,
-        method,
-        reference,
-        note
-      })
+    // Convert HTML date input (YYYY-MM-DD)
+    // into an ISO 8601 datetime string.
+    const paidAtDateTime = new Date(
+      `${paidAt}T00:00:00.000Z`
+    ).toISOString()
 
+    const payload = {
+      paidAt: paidAtDateTime,
+      method,
+      reference,
+      note
+    }
+
+    if (isEditing) {
+      mutation.mutate(payload)
       return
     }
 
     mutation.mutate({
+      ...payload,
       tenantId: Number(tenantId),
-      amount: Number(amount),
-      paidAt,
-      method,
-      reference,
-      note
+      amount: Number(amount)
     })
   }
 
@@ -153,16 +164,20 @@ export default function PaymentForm({
 
       {/* Payment Method */}
       <div>
-        <label className="block mb-1">Payment Method</label>
+      <label className="block mb-1">Payment Method</label>
 
-        <input
-          type="text"
-          value={method}
-          onChange={(e) => setMethod(e.target.value)}
-          placeholder="Cash, M-Pesa, Bank Transfer"
-          className="border px-2 py-1 w-full"
-        />
-      </div>
+      <select
+        value={method}
+        onChange={(e) => setMethod(e.target.value)}
+        className="border px-2 py-1 w-full"
+        required
+      >
+        <option value="">Select payment method</option>
+        <option value="cash">Cash</option>
+        <option value="bank">Bank Transfer</option>
+        <option value="mpesa">M-Pesa</option>
+      </select>
+    </div>
 
       {/* Reference */}
       <div>

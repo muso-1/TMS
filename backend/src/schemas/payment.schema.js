@@ -5,7 +5,7 @@ const createPaymentSchema = z.object({
 
   amount: z.coerce.number().positive(),
 
-  paidAt: z.string().datetime().optional(),
+  paidAt: z.string().datetime(),
 
   method: z.enum([
     'cash',

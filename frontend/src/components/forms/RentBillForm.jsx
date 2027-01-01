@@ -83,7 +83,9 @@ export default function CreateRentBillForm({
   const onSubmit = (data) => {
     mutate({
       leaseId: Number(data.leaseId),
-      dueDate: data.dueDate,
+      dueDate: new Date(
+            `${data.dueDate}T00:00:00.000Z`
+          ).toISOString(),
     })
   }
 
@@ -178,7 +180,7 @@ export default function CreateRentBillForm({
       <button
         type="submit"
         disabled={isLoading}
-        className="bg-black text-black px-4 py-2 rounded disabled:opacity-50"
+        className="bg-black text-white px-4 py-2 rounded disabled:opacity-50"
       >
         {isLoading
           ? 'Creating...'

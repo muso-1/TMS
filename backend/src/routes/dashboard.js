@@ -1,4 +1,3 @@
-
 const express = require('express')
 const router = express.Router()
 
@@ -11,8 +10,6 @@ const {
   getPaymentsReceivedByPeriod,
   getAllocationsCreatedByPeriod,
 } = require('../services/dashboard.service')
-
-const prisma = require('../lib/prisma')
 
 const authenticate = require('../middleware/authenticate')
 
@@ -48,16 +45,19 @@ router.get('/summary', authenticate, async (req, res) => {
       paymentsReceived,
       allocationsCreated,
     ] = await Promise.all([
+      // Billing activity during selected period
       getRentSummary(from, toExclusive, tenantId),
 
-      getWaterSummary(selectedPeriod, tenantId),
+      getWaterSummary(from, toExclusive, tenantId),
 
+      // Payments received during selected period
       getPaymentsReceivedByPeriod(
         from,
         toExclusive,
         tenantId
       ),
 
+      // Allocations created during selected period
       getAllocationsCreatedByPeriod(
         from,
         toExclusive,
@@ -65,13 +65,17 @@ router.get('/summary', authenticate, async (req, res) => {
       ),
     ])
 
-    // All-period receivables, respecting tenant filter.
+    // ==========================================
+    // All-period receivables
+    // ==========================================
+
     const [
       allRent,
       allWater,
     ] = await Promise.all([
       getRentSummary(null, null, tenantId),
-      getWaterSummary(null, tenantId),
+
+      getWaterSummary(null, null, tenantId),
     ])
 
     const rent = {
@@ -130,6 +134,7 @@ router.get('/summary', authenticate, async (req, res) => {
 
       totalOutstandingReceivables,
     })
+
   } catch (e) {
     if (e.message === 'INVALID_BILLING_PERIOD') {
       return res.status(400).json({
